@@ -105,6 +105,9 @@ func ProxyUp(cfg config.Config) error {
 	// Check if container already exists.
 	info, err := cli.ContainerInspect(ctx, cfg.ProxyContainer)
 	if err == nil {
+		if info.Config != nil && info.Config.Labels[egressContractLabel] != "" {
+			return errors.New("the test datapath cannot manage an isolated proxy container")
+		}
 		if info.State.Running {
 			// Proxy already running -- still fix routes for workspaces that
 			// may have lost them after a reboot. Partial failures are warned,
@@ -522,6 +525,10 @@ func ProxyFixRoutes(cfg config.Config) (FixRoutesReport, error) {
 		return FixRoutesReport{}, fmt.Errorf("inspect network: %w", err)
 	}
 
+	if info.Internal {
+		return FixRoutesReport{}, errors.New("an isolated network's routes are owned by its guard")
+	}
+
 	var rep FixRoutesReport
 	for _, ep := range info.Containers {
 		if ep.Name == cfg.ProxyContainer {
@@ -589,7 +596,10 @@ func ProxyConnectedContainers(cfg config.Config) ([]string, error) {
 
 // ensureProxyNetwork creates the ws-proxy bridge network if it doesn't exist.
 func ensureProxyNetwork(cli DockerClient, ctx context.Context, cfg config.Config) error {
-	_, err := cli.NetworkInspect(ctx, cfg.ProxyNetwork, network.InspectOptions{})
+	info, err := cli.NetworkInspect(ctx, cfg.ProxyNetwork, network.InspectOptions{})
+	if err == nil && info.Internal {
+		return errors.New("the test datapath cannot use an isolated network")
+	}
 	if err == nil {
 		return nil
 	}

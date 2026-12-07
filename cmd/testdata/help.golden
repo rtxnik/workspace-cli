@@ -47,23 +47,25 @@
 |Commands:
 |  check           Verify proxy prerequisites
 |  debug           Toggle debug logging
-|  doctor          Run an ordered, fail-fast proxy diagnostic with remediation hints
+|  doctor          Check the proxy network contract and service health
 |  down            Stop the proxy container
 |  fix-routes      Fix default routes in workspace containers after reboot
 |  init            Generate xray config from a VLESS or Hysteria2 URI
 |  logs            Show proxy container logs
 |  profile         Manage xray VLESS profiles
 |  rebuild         Rebuild proxy image from scratch
+|  recover         Restore the isolated proxy and its guard
 |  recreate        Recreate the proxy container (destroys + creates new container)
 |  restart         Restart the proxy container (preserves container, re-reads config)
 |  status          Show proxy container status
-|  test            Prove tunnel is active by comparing direct vs proxied exit IP
+|  test            Check routing, DNS and public exit from a running workspace
 |  up              Start the proxy container
 |  update          Update xray-core version
 |  upgrade-config  Upgrade on-disk xray profiles to the current canonical inbound (adds sockopt.tproxy)
 |
 |Flags:
-|  -h, --help  help for proxy
+|  -h, --help         help for proxy
+|      --mode string  Isolated proxy stack (primary or residential) (default "primary")
 |
 |Global Flags:
 |      --json  Output in JSON format, where the command supports it
@@ -82,8 +84,9 @@
 |      --no-reload  Skip proxy restart after switching profile (advanced — operator must run 'ws proxy restart' manually to apply)
 |
 |Global Flags:
-|      --json        Output in JSON format, where the command supports it
-|      --no-migrate  Refuse auto-migration of legacy regular-file config.json; error out instead
+|      --json         Output in JSON format, where the command supports it
+|      --mode string  Isolated proxy stack (primary or residential) (default "primary")
+|      --no-migrate   Refuse auto-migration of legacy regular-file config.json; error out instead
 === ws list --help, piped
 |List workspaces
 |
@@ -156,10 +159,9 @@
 |  check           Verify proxy
 |                  prerequisites
 |  debug           Toggle debug logging
-|  doctor          Run an ordered,
-|                  fail-fast proxy
-|                  diagnostic with
-|                  remediation hints
+|  doctor          Check the proxy
+|                  network contract and
+|                  service health
 |  down            Stop the proxy
 |                  container
 |  fix-routes      Fix default routes in
@@ -174,6 +176,8 @@
 |                  profiles
 |  rebuild         Rebuild proxy image
 |                  from scratch
+|  recover         Restore the isolated
+|                  proxy and its guard
 |  recreate        Recreate the proxy
 |                  container (destroys +
 |                  creates new container)
@@ -183,9 +187,9 @@
 |                  config)
 |  status          Show proxy container
 |                  status
-|  test            Prove tunnel is active
-|                  by comparing direct vs
-|                  proxied exit IP
+|  test            Check routing, DNS and
+|                  public exit from a
+|                  running workspace
 |  up              Start the proxy
 |                  container
 |  update          Update xray-core
@@ -197,7 +201,11 @@
 |                  sockopt.tproxy)
 |
 |Flags:
-|  -h, --help  help for proxy
+|  -h, --help         help for proxy
+|      --mode string  Isolated proxy
+|                     stack (primary or
+|                     residential)
+|                     (default "primary")
 |
 |Global Flags:
 |      --json  Output in JSON format,

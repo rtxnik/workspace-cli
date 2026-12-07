@@ -271,6 +271,7 @@ func TestProxyCheckReport(t *testing.T) {
 // with every check failing, so `ws proxy check && ws proxy up` went on into a
 // certain failure.
 func TestProxyCheckExitCode(t *testing.T) {
+	useLegacyProxyFixture(t)
 	xray := filepath.Join(t.TempDir(), "config.json")
 	if err := os.WriteFile(xray, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)

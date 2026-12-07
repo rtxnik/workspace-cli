@@ -294,9 +294,9 @@ func TestNormaliseStepTimes(t *testing.T) {
 
 // streamsRows is the matrix.
 var streamsRows = []streamsRow{
-	{name: "ws start: succeeds", args: []string{"start", "api"},
+	{name: "ws start: succeeds", setup: ordinaryWorkspace("api"), args: []string{"start", "api"},
 		stderr: "~ Checking workspace\n✓ Checking workspace  <t>\n~ Starting container\n✓ Starting container  <t>\n"},
-	{name: "ws restart: succeeds, nothing from the child", args: []string{"restart", "api"},
+	{name: "ws restart: succeeds, nothing from the child", setup: ordinaryWorkspace("api"), args: []string{"restart", "api"},
 		stderr: "~ Stopping workspace\n✓ Stopping workspace  <t>\n~ Starting container\n✓ Starting container  <t>\n"},
 	{name: "ws stop: the child fails", args: []string{"stop", "api"}, env: []string{"FAKE_DEVPOD=fail"}, code: 1,
 		stderr: "~ Stopping workspace \"api\"\n" +
@@ -335,8 +335,8 @@ var streamsRows = []streamsRow{
 		}},
 	{name: "ws ssh: no terminal", args: []string{"ssh"}, code: 1, stderr: selectNoTerminal("ws ssh <name>")},
 	{name: "ws code: no terminal", args: []string{"code"}, code: 1, stderr: selectNoTerminal("ws code <name>")},
-	{name: "ws ssh api: no terminal", args: []string{"ssh", "api"}},
-	{name: "ws code api: no terminal", args: []string{"code", "api"},
+	{name: "ws ssh api: no terminal", setup: ordinaryWorkspace("api"), args: []string{"ssh", "api"}},
+	{name: "ws code api: no terminal", setup: ordinaryWorkspace("api"), args: []string{"code", "api"},
 		stdout: "[12:01:30] info up api: step one\n[12:01:32] done up api\n",
 		stderr: "Opening workspace \"api\" in VS Code...\n[12:01:31] info up api: step two\n"},
 	{name: "ws profile-delete: no terminal", args: []string{"profile-delete", "zig"}, code: 1,
@@ -763,6 +763,16 @@ func profileKept(name string) func(t *testing.T, fx streamsFixture) {
 		t.Helper()
 		if _, err := os.Stat(filepath.Join(fx.home, ".config", "workspaces", "profiles", name)); err != nil {
 			t.Errorf("the profile directory of %s is gone: %v", name, err)
+		}
+	}
+}
+
+func ordinaryWorkspace(name string) func(t *testing.T, fx streamsFixture) {
+	return func(t *testing.T, fx streamsFixture) {
+		t.Helper()
+		path := filepath.Join(fx.home, "workspaces", name, ".devcontainer", "devcontainer.json")
+		if err := os.WriteFile(path, []byte(`{"runArgs":[]}`), 0o644); err != nil {
+			t.Fatal(err)
 		}
 	}
 }

@@ -1,10 +1,15 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X github.com/rtxnik/workspace-cli/cmd.version=$(VERSION)
+# The old datapath tests build their own fixture binary. Release and install
+# builds leave this linker setting unset.
+ifeq ($(CI):$(WS_PROXY_IMAGE),true:ws-proxy:gate)
+DATAPATH_FIXTURE_LDFLAGS := -X github.com/rtxnik/workspace-cli/cmd.legacyDatapathBuild=pinned-ci
+endif
 
 .PHONY: build install clean test vet lint lint-mutation test-e2e test-golden-xray test-integration-proxy test-mutation pin-recipe
 
 build:
-	go build -ldflags "$(LDFLAGS)" -o ws .
+	go build -ldflags "$(LDFLAGS) $(DATAPATH_FIXTURE_LDFLAGS)" -o ws .
 
 install:
 	go install -ldflags "$(LDFLAGS)" .

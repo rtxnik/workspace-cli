@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/rtxnik/workspace-cli/internal/config"
-	"github.com/rtxnik/workspace-cli/internal/fsutil"
 	"github.com/rtxnik/workspace-cli/internal/output"
 	"github.com/rtxnik/workspace-cli/internal/procx"
 )
@@ -47,10 +46,41 @@ func Resolve(cfg config.Config, name string) error {
 // this call made is removed again when a later step fails, so a failed ws new
 // leaves nothing behind that the next ws new would refuse as existing. The
 // error returned does not change.
-func Create(cfg config.Config, name, profile string, withProxy bool) (err error) {
+func Create(ctx context.Context, cfg config.Config, name, profile string, mode config.EgressMode) (err error) {
 	wsDir := filepath.Join(cfg.WorkspacesDir, name)
 	dcDir := filepath.Join(wsDir, ".devcontainer")
 	profileDir := filepath.Join(cfg.ProfilesDir, profile)
+	if Exists(cfg, name) {
+		return &os.PathError{Op: "mkdir", Path: wsDir, Err: os.ErrExist}
+	}
+
+	desktop, err := desktopRequested()
+	if err != nil {
+		return err
+	}
+	patch := mode != config.EgressNone || desktop
+	profilePath := filepath.Join(profileDir, "devcontainer.json")
+	dc, err := readDevcontainer(profilePath)
+	if err != nil {
+		return fmt.Errorf("copy devcontainer.json: %w", err)
+	}
+	if patch {
+		if err := patchDevcontainer(dc, mode, desktop); err != nil {
+			return err
+		}
+	}
+	var target string
+	if desktop {
+		target, err = desktopReady(ctx)
+		if err != nil {
+			return err
+		}
+	}
+	if mode != config.EgressNone {
+		if _, err := stackReady(ctx, cfg, mode, target); err != nil {
+			return err
+		}
+	}
 
 	if err := os.MkdirAll(filepath.Dir(wsDir), 0o755); err != nil {
 		return fmt.Errorf("create workspace dir: %w", err)
@@ -85,18 +115,44 @@ func Create(cfg config.Config, name, profile string, withProxy bool) (err error)
 		}
 	}
 
-	// Copy post-create.sh from shared dir.
+	// Copy the shared setup script if available. Profiles referring to it
+	// must stop here if the installed dotfiles do not provide it.
 	postCreate := filepath.Join(cfg.SharedDir, "post-create.sh")
-	if _, err := os.Stat(postCreate); err == nil {
+	refs, _ := json.Marshal(dc["postCreateCommand"])
+	if strings.Contains(string(refs), ".devcontainer/post-create.sh") {
+		data, err := os.ReadFile(postCreate)
+		if err != nil {
+			return fmt.Errorf("read required post-create.sh: %w", err)
+		}
+		if !strings.Contains(string(data), setupContract+"\n") {
+			return errors.New("shared post-create.sh is incompatible; install matching dotfiles")
+		}
+		if err := os.WriteFile(filepath.Join(dcDir, "post-create.sh"), data, 0o644); err != nil {
+			return fmt.Errorf("copy required post-create.sh: %w", err)
+		}
+		postAttach, err := withReadiness(dc["postAttachCommand"], "bash .devcontainer/post-create.sh --check")
+		if err != nil {
+			return fmt.Errorf("postAttachCommand: %w", err)
+		}
+		dc["postAttachCommand"] = postAttach
+		patch = true
+		if wait, _ := dc["waitFor"].(string); wait != "postStartCommand" && wait != "postAttachCommand" {
+			dc["waitFor"] = "postCreateCommand"
+			patch = true
+		}
+	} else if _, err := os.Stat(postCreate); err == nil {
 		if err := copyFile(postCreate, filepath.Join(dcDir, "post-create.sh")); err != nil {
 			return fmt.Errorf("copy post-create.sh: %w", err)
 		}
 	}
-
-	// If proxy requested, patch devcontainer.json to add proxy network.
-	if withProxy {
-		if err := patchProxyNetwork(filepath.Join(dcDir, "devcontainer.json"), cfg.ProxyNetwork, cfg.ProxyIP); err != nil {
-			return fmt.Errorf("patch proxy network: %w", err)
+	if mode != config.EgressNone {
+		if err := copyFile(filepath.Join(cfg.SharedDir, readinessFile), filepath.Join(dcDir, readinessFile)); err != nil {
+			return fmt.Errorf("copy required network readiness asset: %w", err)
+		}
+	}
+	if patch {
+		if err := writeDevcontainer(filepath.Join(dcDir, "devcontainer.json"), dc); err != nil {
+			return fmt.Errorf("write devcontainer: %w", err)
 		}
 	}
 
@@ -193,26 +249,12 @@ func HasProxyNetwork(cfg config.Config, name string) bool {
 // hasProxyNetwork checks if the workspace devcontainer.json has proxy network.
 func hasProxyNetwork(cfg config.Config, name string) bool {
 	dcPath := filepath.Join(cfg.WorkspacesDir, name, ".devcontainer", "devcontainer.json")
-	data, err := os.ReadFile(dcPath)
+	dc, err := readDevcontainer(dcPath)
 	if err != nil {
 		return false
 	}
-	cleaned, err := stripJSONCComments(string(data))
-	if err != nil {
-		return false
-	}
-	var dc struct {
-		RunArgs []string `json:"runArgs"`
-	}
-	if err := json.Unmarshal([]byte(cleaned), &dc); err != nil {
-		return false
-	}
-	for _, arg := range dc.RunArgs {
-		if strings.HasPrefix(arg, "--network=container:") || arg == "--network="+cfg.ProxyNetwork {
-			return true
-		}
-	}
-	return false
+	args, err := runArgsList(dc)
+	return err == nil && modeFromNetwork(cfg, args) != config.EgressNone
 }
 
 // stripJSONCComments converts a JSONC document to strict JSON: it removes // and
@@ -311,48 +353,4 @@ func copyFile(src, dst string) error {
 		return err
 	}
 	return os.WriteFile(dst, data, 0o644)
-}
-
-func patchProxyNetwork(dcPath, proxyNetwork, proxyIP string) error {
-	data, err := os.ReadFile(dcPath)
-	if err != nil {
-		return err
-	}
-
-	cleaned, err := stripJSONCComments(string(data))
-	if err != nil {
-		return err
-	}
-	var dc map[string]any
-	if err := json.Unmarshal([]byte(cleaned), &dc); err != nil {
-		return err
-	}
-
-	// Connect workspace to the proxy bridge network with NET_ADMIN
-	// for route override in postStartCommand.
-	runArgs, _ := dc["runArgs"].([]any)
-	runArgs = append(runArgs, "--network="+proxyNetwork, "--cap-add=NET_ADMIN")
-	dc["runArgs"] = runArgs
-
-	// Add postStartCommand to route traffic through the proxy.
-	routeCmd := fmt.Sprintf("sudo ip route replace default via %s 2>/dev/null || true", proxyIP)
-	switch existing := dc["postStartCommand"].(type) {
-	case map[string]any:
-		existing["proxy-route"] = routeCmd
-	case string:
-		dc["postStartCommand"] = map[string]any{
-			"setup":       existing,
-			"proxy-route": routeCmd,
-		}
-	default:
-		dc["postStartCommand"] = map[string]any{
-			"proxy-route": routeCmd,
-		}
-	}
-
-	out, err := json.MarshalIndent(dc, "", "\t")
-	if err != nil {
-		return err
-	}
-	return fsutil.WriteFile(dcPath, out, 0o644)
 }

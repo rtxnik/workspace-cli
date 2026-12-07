@@ -63,7 +63,8 @@ func TestProxyE2E(t *testing.T) {
 	_, testFile, _, _ := runtime.Caller(0)
 	moduleRoot := filepath.Dir(filepath.Dir(testFile)) // cmd/ -> module root
 
-	buildCmd := exec.Command("go", "build", "-o", wsBin, ".")
+	buildCmd := exec.Command("go", "build", "-ldflags",
+		"-X github.com/rtxnik/workspace-cli/cmd.legacyDatapathBuild=pinned-ci", "-o", wsBin, ".")
 	buildCmd.Dir = moduleRoot
 	if out, err := buildCmd.CombinedOutput(); err != nil {
 		t.Fatalf("go build ws binary: %v\n%s", err, out)
