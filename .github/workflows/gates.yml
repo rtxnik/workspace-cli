@@ -1,0 +1,94 @@
+# Gates for every change, whoever wrote it. Make this check required on `main` (ruleset).
+# Managed by the ai-agents-infra template (base preset): change it there and run `copier update`.
+name: gates
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited] # edited: the PR body is checked again
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Gate tools go into a user-level mise config: the action's `mise_toml` input would overwrite
+      # the repository's own mise.toml, whose tools the checks below need.
+      - name: Gate tools
+        run: |
+          mkdir -p ~/.config/mise/conf.d
+          cat > ~/.config/mise/conf.d/gates.toml <<'EOF'
+          [tools]
+          prek = "0.5.11"
+          betterleaks = "1.10.1"
+          EOF
+
+      # mise at a fixed version, the one the agent containers run; the action checks the download against
+      # mise's signed release (packslip). Its `sha256` input would replace that check with a bare hash.
+      - uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5.2.10
+        with:
+          version: 2026.11.11
+
+      - name: Resolve the commit range
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then base="$PR_BASE"; head="$PR_HEAD"; else base="$PUSH_BEFORE"; head="$PUSH_AFTER"; fi
+          # No usable base (the first push of a branch, or history rewritten): every commit, the first one too.
+          if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null; then range="$base..$head"; else range="$head"; fi
+          echo "RANGE=$range" >> "$GITHUB_ENV"
+
+      - name: File checks
+        env:
+          SKIP: betterleaks # the staged-only hook; the range scan below covers it in CI
+        run: prek run --all-files --show-diff-on-failure
+
+      - name: No secrets in the pushed commits
+        # With the repository's own .gitleaks.toml or .betterleaks.toml, as the pre-commit hook.
+        run: betterleaks git --unsafe-auto-load-config --log-opts="$RANGE" --redact --no-banner
+
+      - name: No AI attribution in commit messages
+        run: |
+          for sha in $(git rev-list "$RANGE"); do
+            git log --format=%B -n 1 "$sha" > "$RUNNER_TEMP/msg"
+            prek run --hook-stage commit-msg --commit-msg-filename "$RUNNER_TEMP/msg" || { echo "::error::commit $sha credits an AI tool"; exit 1; }
+          done
+
+      - name: No AI attribution in the PR description
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          printf '%s\n' "$PR_BODY" > "$RUNNER_TEMP/body"
+          prek run --hook-stage commit-msg --commit-msg-filename "$RUNNER_TEMP/body"
+
+      # A skipped test, a silenced linter or scanner, a deleted test or assertion, or an edited gate
+      # turns a red check green without a fix. A line `Weakened checks: <what and why>` in the PR
+      # description lets it through with a warning: the owner decides at merge.
+      - name: No weakened checks
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: perl .github/no-weakened-checks.pl "$PR_BASE" "$PR_HEAD"
+
+      # The same script agents run before each commit: tests, linters, build.
+      - name: Repository checks
+        run: |
+          if [ -x scripts/check.sh ]; then scripts/check.sh
+          elif [ -e scripts/check.sh ]; then
+            echo "::error::scripts/check.sh is not executable, so nothing ran: git update-index --chmod=+x scripts/check.sh"; exit 1
+          else echo "::notice::no scripts/check.sh yet: nothing checks that the code works"; fi
