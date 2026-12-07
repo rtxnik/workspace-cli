@@ -167,7 +167,9 @@ jobs:
       - name: Verify staged proxy recipe against embedded pin
         run: WS_STAGED_PROFILES_DIR="$HOME/.config/workspaces/profiles" go test ./internal/proxyrecipe -run TestVerifyStagedRecipe -v
       - name: Run red-line datapath gate (T2-T5 + T13)
-        run: sudo -E WS_BIN="$PWD/ws" bash scripts/ci/datapath-gate.sh
+        # ubuntu-26.04's sudo-rs ignores -E and sets HOME to root's, where the recipe is not staged:
+        # keep the variables the gate and ws read by name, and HOME on the command line.
+        run: sudo --preserve-env=PATH,CI,WS_TEST_URI,WS_PROXY_IMAGE HOME="$HOME" WS_BIN="$PWD/ws" bash scripts/ci/datapath-gate.sh
 
       - name: H6 — xray -test over goldens + VLESS matrix (semantic golden gate)
         run: |
