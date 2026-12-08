@@ -46,7 +46,9 @@ jobs:
       - uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94  # v7.2.3
         with:
           distribution: goreleaser
-          version: "~> v2"
+          # Pinned: the order .goreleaser.yaml relies on (draft, every upload, then publish) was
+          # read in this version's source. ci.yml's snapshot gate runs the same one.
+          version: "v2.20.5"
           args: release --clean --release-notes ${{ runner.temp }}/release-notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
