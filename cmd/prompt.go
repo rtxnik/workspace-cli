@@ -13,10 +13,7 @@ import (
 // could not ask.
 const confirmNoTerminal = "Cannot ask for confirmation: no terminal"
 
-// promptReadyFn reports whether a prompt may ask, as output.PromptReady does.
-// It is a seam for the commands that ask it themselves, before work that
-// precedes their prompt — the vault doctor before its checks — so that the
-// tests, whose stdin is the null device, can drive them past it.
+// promptReadyFn checks whether the profile wizard can prompt on this terminal.
 var promptReadyFn = output.PromptReady
 
 // promptProblem is what a command returns when its prompt could not ask: err

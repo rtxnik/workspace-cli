@@ -67,13 +67,6 @@ exit 1
 |✗ unknown command "zzz" for "ws proxy"
 |  Usage: ws proxy [command]
 |  Run 'ws proxy --help' for usage.
-=== arg-error/vault-unknown-subcommand
-exit 1
---- stdout (0 bytes)
---- stderr (104 bytes)
-|✗ unknown command "zzz" for "ws vault"
-|  Usage: ws vault [command]
-|  Run 'ws vault --help' for usage.
 === arg-error/profile-unknown-subcommand
 exit 1
 --- stdout (0 bytes)
@@ -152,36 +145,16 @@ exit 1
 --- stdout (0 bytes)
 --- stderr (45 bytes)
 |✗ cannot delete built-in profile "default"
-=== cli-exit/code-4
-exit 4
---- stdout (0 bytes)
---- stderr (228 bytes)
-|✗ backup-verify: no logs at
-|  /nonexistent/ws-error-baseline/projects/vault-ai/_tooling/logs/backup-verify-*
-|  .jsonl — Phase 21c HARD-07 not yet shipped (cron writer) or not yet run this
-|  ISO week; see ROADMAP §Phase 21c
 === silent/workspace-status
 exit 1
---- stdout (656 bytes)
+--- stdout (598 bytes)
 |╭───────────────┬────────┬───────────┬──────╮
 |│ REPO          │ BRANCH │ STATUS    │ SYNC │
 |├───────────────┼────────┼───────────┼──────┤
 |│ workspace-cli │        │ ✗ missing │      │
-|│ vault-ai      │        │ ✗ missing │      │
 |│ dotfiles      │        │ ✗ missing │      │
 |╰───────────────┴────────┴───────────┴──────╯
-|0/3 repos healthy
---- stderr (0 bytes)
-=== silent/vault-health-score
-exit 1
---- stdout (3 bytes)
-|55
---- stderr (0 bytes)
-=== silent/vault-status
-exit 2
---- stdout (35 bytes)
-|Vault status
-|Overall: red (exit 2)
+|0/2 repos healthy
 --- stderr (0 bytes)
 === helper/select-no-workspaces
 exit 1
@@ -285,32 +258,6 @@ exit 1
 |✗ inspect proxy: Cannot connect to the Docker daemon at
 |  unix:///nonexistent/ws-error-baseline/docker.sock. Is the docker daemon
 |  running?
-=== silent/vault-doctor-red
-exit 2
---- stdout (1118 bytes)
-|Vault doctor
-|  ✓ ok        orphan-mcp-subprocess
-|              0 orphan MCP subprocesses
-|  ⚠ degraded  stale-lock-files
-|              1 stale lock(s): /srv/vault-ai/_tooling/state/ingest.lock
-|              Fix: re-run with `ws vault doctor --clear-stale-locks --yes` to
-|              remove (operator-controlled per CONTEXT D-13)
-|  ✗ failed    vault-ai-token
-|              VAULT_AI_TOKEN unset or empty
-|              Fix: provision via chezmoi+age per ADR-ai-06 §Auth; see dotfiles
-|              ADR-sec-02 for the age key flow
-|  ✗ failed    token-fd-pass
-|              stage=newclient: VAULT_AI_TOKEN not set
-|              Fix: see RESEARCH §Pitfall 7 + Plan 18-01 for fd-3 wiring; check
-|              `ws vault doctor` token check above
-|  ⚠ degraded  xrepo-contract-parity
-|              check-xrepo-contract.sh not found at
-|              /srv/vault-ai/_tooling/lint/check-xrepo-contract.sh: stat
-|              /srv/vault-ai/_tooling/lint/check-xrepo-contract.sh: no such file
-|              or directory
-|              Fix: verify Phase 17 deliverable is present in vault-ai checkout
-|Overall: red (exit 2)
---- stderr (0 bytes)
 === body-exit/start-not-found
 exit 1
 --- stdout (0 bytes)

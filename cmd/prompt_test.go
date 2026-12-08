@@ -35,11 +35,7 @@ type promptParse struct {
 	args []string
 }
 
-// promptTree is a fresh command tree of the shapes the prompting commands
-// have: `delete`, with its alias `rm`; `proxy profile rm`, under its
-// parent's persistent --no-migrate; the real `vault ingest`, whose --reason
-// is a string; and the root's persistent --json. Its leaves record their
-// parse in got instead of running.
+// promptTree records the arguments and flag values Cobra passes to prompting commands.
 func promptTree(got *promptParse) *cobra.Command {
 	record := func(c *cobra.Command, args []string) error {
 		*got = promptParse{cmd: c, args: args}
@@ -59,14 +55,11 @@ func promptTree(got *promptParse) *cobra.Command {
 	profile.PersistentFlags().Bool("no-migrate", false, "")
 	profile.AddCommand(rm)
 	proxy := &cobra.Command{Use: "proxy"}
-	proxy.AddCommand(profile)
-
-	ingest := newVaultIngestCmd()
-	ingest.RunE = record
-	vault := &cobra.Command{Use: "vault"}
-	vault.AddCommand(ingest)
-
-	root.AddCommand(del, proxy, vault)
+	update := &cobra.Command{Use: "update [version]", Args: cobra.MaximumNArgs(1), RunE: record}
+	update.Flags().String("mode", "primary", "")
+	update.Flags().Bool("force", false, "")
+	proxy.AddCommand(profile, update)
+	root.AddCommand(del, proxy)
 	return root
 }
 
@@ -148,8 +141,8 @@ func TestRemedyWords(t *testing.T) {
 		{[]string{"rm", "ops"}, "force", []string{"ws", "delete", "--force", "ops"}},
 		{[]string{"--json", "delete", "ops"}, "force", []string{"ws", "delete", "--json", "--force", "ops"}},
 		{[]string{"delete", "--force=false", "ops"}, "force", []string{"ws", "delete", "--force", "ops"}},
-		{[]string{"vault", "ingest", "--dedup-force", "--reason=x", "--", "-draft.md"}, "yes",
-			[]string{"ws", "vault", "ingest", "--dedup-force", "--reason=x", "--yes", "--", "-draft.md"}},
+		{[]string{"proxy", "update", "--mode=x", "--", "-version"}, "force",
+			[]string{"ws", "proxy", "update", "--mode=x", "--force", "--", "-version"}},
 		{[]string{"proxy", "profile", "--no-migrate", "rm", "backup"}, "force",
 			[]string{"ws", "proxy", "profile", "rm", "--no-migrate", "--force", "backup"}},
 	} {
@@ -161,13 +154,13 @@ func TestRemedyWords(t *testing.T) {
 }
 
 // TestRemedyWordsAfterAnEarlierRun: in one process, a flag set's record of
-// the flags it parsed is never cleared. After a run that set --reason, and a
+// the flags it parsed is never cleared. After a run that set --mode, and a
 // reset of the leaf's flags as the in-process tests reset them, the step of
 // a run that did not set it does not carry it.
 func TestRemedyWordsAfterAnEarlierRun(t *testing.T) {
 	var got promptParse
 	root := promptTree(&got)
-	root.SetArgs([]string{"vault", "ingest", "--dedup-force", "--reason=first", "one.md"})
+	root.SetArgs([]string{"proxy", "update", "--mode=first", "v1.0.0"})
 	if err := root.Execute(); err != nil {
 		t.Fatalf("the first run: %v", err)
 	}
@@ -175,13 +168,13 @@ func TestRemedyWordsAfterAnEarlierRun(t *testing.T) {
 		_ = f.Value.Set(f.DefValue)
 		f.Changed = false
 	})
-	root.SetArgs([]string{"vault", "ingest", "--dedup-force", "two.md"})
+	root.SetArgs([]string{"proxy", "update", "v2.0.0"})
 	if err := root.Execute(); err != nil {
 		t.Fatalf("the second run: %v", err)
 	}
-	want := []string{"ws", "vault", "ingest", "--dedup-force", "--yes", "two.md"}
-	if words := remedyWords(got.cmd, got.args, "yes"); !slices.Equal(words, want) {
-		t.Errorf("after a run with --reason=first, remedyWords = %q; want %q", words, want)
+	want := []string{"ws", "proxy", "update", "--force", "v2.0.0"}
+	if words := remedyWords(got.cmd, got.args, "force"); !slices.Equal(words, want) {
+		t.Errorf("after a run with --mode=first, remedyWords = %q; want %q", words, want)
 	}
 }
 
@@ -206,7 +199,7 @@ func TestSkipStepNamesTheFlagAlone(t *testing.T) {
 			skip string
 		}{
 			{[]string{"delete", word}, "force"},
-			{[]string{"vault", "ingest", "--dedup-force", "--reason=" + word, "note.md"}, "yes"},
+			{[]string{"proxy", "update", "--mode=" + word, "v1.2.0"}, "force"},
 		} {
 			p := parsePrompt(t, tc.argv)
 			want := output.Remedy{Label: "Re-run with", Cmd: "--" + tc.skip}
@@ -223,10 +216,10 @@ func TestSkipStepNamesTheFlagAlone(t *testing.T) {
 // a POSIX shell give words that a fresh command tree parses to the original
 // parse with the skip flag set — for invocations through an alias, with
 // inherited flags, and holding a ', a space, an empty argument, an argument
-// that begins with - or with =, an empty --reason and one long enough to
+// that begins with - or with =, an empty --mode and one long enough to
 // wrap.
 func TestPromptProblemRoundTrip(t *testing.T) {
-	long := strings.Repeat("duplicate of last week's note ", 4)
+	long := strings.Repeat("operator's selected mode ", 4)
 	const label = "1. Skip the prompt"
 	for _, tc := range []struct {
 		argv []string
@@ -235,9 +228,9 @@ func TestPromptProblemRoundTrip(t *testing.T) {
 		{[]string{"rm", "ops"}, "force"},
 		{[]string{"--json", "delete", ""}, "force"},
 		{[]string{"delete", "=name"}, "force"},
-		{[]string{"vault", "ingest", "--dedup-force", "--reason", "it's the weekly note, again", "notes/2026-10-10 stand-up.md"}, "yes"},
-		{[]string{"vault", "ingest", "--dedup-force", "--reason", long, "--", "-draft.md"}, "yes"},
-		{[]string{"vault", "ingest", "--dedup-force", "--reason=", "note.md"}, "yes"},
+		{[]string{"proxy", "update", "--mode", "it's the selected mode", "version with spaces"}, "force"},
+		{[]string{"proxy", "update", "--mode", long, "--", "-version"}, "force"},
+		{[]string{"proxy", "update", "--mode=", "v1.2.0"}, "force"},
 		{[]string{"proxy", "profile", "--no-migrate", "rm", "--", "-x"}, "force"},
 	} {
 		orig := parsePrompt(t, tc.argv)

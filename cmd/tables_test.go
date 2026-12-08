@@ -58,7 +58,7 @@ var (
 		{Name: sweepName, Exists: true, Branch: "feature/" + sweepToken, Ahead: 1234, Behind: 56},
 		{Name: "仓库-数据", Exists: true, Branch: "main", Clean: true, NoRemote: true},
 		{Name: "dotfiles"},
-		{Name: "vault-ai", Exists: true, Error: sweepGitError},
+		{Name: "infrastructure", Exists: true, Error: sweepGitError},
 		{Name: "workspace-cli", Exists: true, Branch: "main", Clean: true},
 	}
 	sweepProfiles = []profile.Info{
@@ -419,7 +419,7 @@ func TestWithReposIgnoresTheParentsGitEnvironment(t *testing.T) {
 	if _, err := os.Lstat(elsewhere); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the fixture's git wrote to the inherited GIT_DIR: %v", err)
 	}
-	for _, repo := range []string{"workspace-cli", "vault-ai"} {
+	for _, repo := range []string{"workspace-cli", "dotfiles"} {
 		if _, err := os.Stat(filepath.Join(fx.home, "projects", repo, ".git")); err != nil {
 			t.Errorf("the fixture repository %s was not made: %v", repo, err)
 		}
@@ -437,10 +437,9 @@ func withoutGitEnv(env []string) []string {
 	return out
 }
 
-// withRepos gives ws status the fixture's three repositories, and links git
+// withRepos gives ws status the fixture's repositories, and links git
 // onto the fixture's PATH: workspace-cli on main, clean, two commits ahead of
-// its upstream and one behind; vault-ai on a branch, dirty, with no upstream;
-// dotfiles not there.
+// its upstream and one behind; dotfiles on a branch, dirty, with no upstream.
 func withRepos(t *testing.T, fx streamsFixture) {
 	t.Helper()
 	gitPath, err := exec.LookPath("git")
@@ -462,8 +461,8 @@ func withRepos(t *testing.T, fx streamsFixture) {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
-	cli, vault := filepath.Join(fx.home, "projects", "workspace-cli"), filepath.Join(fx.home, "projects", "vault-ai")
-	for _, dir := range []string{cli, vault} {
+	cli, dotfiles := filepath.Join(fx.home, "projects", "workspace-cli"), filepath.Join(fx.home, "projects", "dotfiles")
+	for _, dir := range []string{cli, dotfiles} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -476,9 +475,9 @@ func withRepos(t *testing.T, fx streamsFixture) {
 	git(cli, "commit", "-q", "--allow-empty", "-m", "b")
 	git(cli, "commit", "-q", "--allow-empty", "-m", "c")
 	git(cli, "branch", "-q", "--set-upstream-to=upstream")
-	git(vault, "init", "-q", "-b", "feat/render-tables")
-	git(vault, "commit", "-q", "--allow-empty", "-m", "a")
-	if err := os.WriteFile(filepath.Join(vault, "draft.md"), []byte("draft\n"), 0o644); err != nil {
+	git(dotfiles, "init", "-q", "-b", "feat/render-tables")
+	git(dotfiles, "commit", "-q", "--allow-empty", "-m", "a")
+	if err := os.WriteFile(filepath.Join(dotfiles, "draft.md"), []byte("draft\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }

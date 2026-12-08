@@ -5,10 +5,8 @@
 // internal/fsutil leaf precedent).
 //
 // Deliberately NOT provided here: streaming/interactive shell-outs
-// (devpod ssh/logs/up, docker build, reindex — they wire Stdout/Stderr to the
-// terminal), the persistent MCP subprocess (internal/mcp), and any unbounded
-// mode — a timeout is always required; the streaming callers own their
-// unbounded-by-design paths.
+// (devpod ssh/logs/up and docker build wire Stdout/Stderr to the terminal).
+// Streaming callers own their deadlines.
 package procx
 
 import (

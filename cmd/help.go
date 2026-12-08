@@ -26,7 +26,6 @@ var commandGroups = []struct{ annotation, title string }{
 	{"workspace", "Workspace Commands:"},
 	{"profile", "Profile Commands:"},
 	{"proxy", "Proxy Commands:"},
-	{"vault", "Vault Commands:"},
 }
 
 // helpFunc is the root's help function. It renders cmd's help for

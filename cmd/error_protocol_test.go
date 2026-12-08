@@ -21,7 +21,6 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/rtxnik/workspace-cli/internal/config"
-	"github.com/rtxnik/workspace-cli/internal/mcp"
 	"github.com/rtxnik/workspace-cli/internal/output"
 	"github.com/rtxnik/workspace-cli/internal/proxyengine"
 	"github.com/spf13/cobra"
@@ -119,7 +118,6 @@ var errorCases = []errorCase{
 	// A word under a command group that names none of its subcommands: the
 	// help function turns it into a usage error of the group.
 	{name: "arg-error/proxy-unknown-subcommand", args: []string{"proxy", "zzz"}},
-	{name: "arg-error/vault-unknown-subcommand", args: []string{"vault", "zzz"}},
 	{name: "arg-error/profile-unknown-subcommand", args: []string{"proxy", "profile", "zzz"}},
 	// ws help with a topic that names no command answers as ws <topic> does.
 	{name: "arg-error/help-unknown-topic", args: []string{"help", "nosuch"}},
@@ -147,15 +145,12 @@ var errorCases = []errorCase{
 	// error printed once, all on stderr.
 	{name: "runtime/spinner-failure", args: []string{"stop", "wsx"}},
 
-	// A *cliErrorWithExit with text, at exit 1 and at a vault exit code.
+	// A *cliErrorWithExit with text, at exit 1.
 	{name: "cli-exit/code-1", args: []string{"profile-delete", "default"}},
-	{name: "cli-exit/code-4", args: []string{"vault", "backup-verify"}},
 
-	// The three *cliErrorWithExit sites with an empty message: the command
+	// A *cliErrorWithExit with an empty message: the command
 	// printed everything itself and the exit code is the rest of it.
 	{name: "silent/workspace-status", args: []string{"status"}},
-	{name: "silent/vault-health-score", args: []string{"vault", "vault-health-score"}, stub: "health-yellow"},
-	{name: "silent/vault-status", args: []string{"vault", "status"}, stub: "vault-status-red"},
 
 	// The two helpers that called Die before phase 1, and the exits beside them.
 	{name: "helper/select-no-workspaces", args: []string{"ssh"}},
@@ -177,9 +172,6 @@ var errorCases = []errorCase{
 	// fails, and the root prints the error.
 	{name: "runtime/proxy-check-unreachable", args: []string{"proxy", "check"}},
 	{name: "runtime/proxy-status-unreachable", args: []string{"proxy", "status"}},
-	// ws vault doctor's verdict is its report's caption: the root prints
-	// nothing of its own for a red band, and the exit code is the band's.
-	{name: "silent/vault-doctor-red", args: []string{"vault", "doctor"}, stub: "vault-doctor-mixed"},
 
 	// A body that refuses with the Problem it returns, exit 1; it rendered
 	// its own error box before phase 3.
@@ -219,8 +211,6 @@ func installExecuteStub(name string) {
 			return []string{"wsa"}, nil
 		}
 		warnConfirmFn = func(string, string) (bool, error) { return false, nil }
-	case "health-yellow":
-		vaultHealthScoreComputeFn = func(context.Context, *cobra.Command) (int, error) { return 55, nil }
 	case "tunnel-up":
 		proxyTestProbeFn = func(config.Config) (proxyengine.ProbeResult, error) {
 			return proxyengine.ProbeResult{DirectIP: "203.0.113.7", ProxiedIP: "198.51.100.9", Tunneled: true, Latency: 182 * time.Millisecond}, nil
@@ -241,63 +231,6 @@ func installExecuteStub(name string) {
 		}
 		proxyTestProbeDNSFn = func(config.Config) (proxyengine.DNSProbeResult, error) {
 			panic("stub: the UDP/DNS leg runs with the tunnel down")
-		}
-	case "vault-doctor-mixed":
-		// The five checks of ws vault doctor in three bands, as a host
-		// without a token and with an old vault-ai checkout answers them.
-		doctorOrphanCheckFn = func(context.Context) *doctorCheck {
-			return &doctorCheck{Name: "orphan-mcp-subprocess", Band: bandGreen, Detail: "0 orphan MCP subprocesses"}
-		}
-		doctorStaleLockCheckFn = func(context.Context) *doctorCheck {
-			return &doctorCheck{Name: "stale-lock-files", Band: bandYellow,
-				Detail:      "1 stale lock(s): /srv/vault-ai/_tooling/state/ingest.lock",
-				Remediation: "re-run with `ws vault doctor --clear-stale-locks --yes` to remove (operator-controlled per CONTEXT D-13)"}
-		}
-		doctorTokenCheckFn = func() *doctorCheck {
-			return &doctorCheck{Name: "vault-ai-token", Band: bandRed, Detail: "VAULT_AI_TOKEN unset or empty",
-				Remediation: "provision via chezmoi+age per ADR-ai-06 §Auth; see dotfiles ADR-sec-02 for the age key flow"}
-		}
-		doctorFDPassCheckFn = func(context.Context) *doctorCheck {
-			return &doctorCheck{Name: "token-fd-pass", Band: bandRed, Detail: "stage=newclient: VAULT_AI_TOKEN not set",
-				Remediation: "see RESEARCH §Pitfall 7 + Plan 18-01 for fd-3 wiring; check `ws vault doctor` token check above"}
-		}
-		doctorXrepoCheckFn = func(context.Context) *doctorCheck {
-			return &doctorCheck{Name: "xrepo-contract-parity", Band: bandYellow,
-				Detail:      "check-xrepo-contract.sh not found at /srv/vault-ai/_tooling/lint/check-xrepo-contract.sh: stat /srv/vault-ai/_tooling/lint/check-xrepo-contract.sh: no such file or directory",
-				Remediation: "verify Phase 17 deliverable is present in vault-ai checkout"}
-		}
-	case "vault-ingest-created":
-		// The vault answers create_note with the note it wrote.
-		vaultIngestCallFn = func(context.Context, *cobra.Command, mcp.CreateNoteArgs) (*mcp.Envelope, error) {
-			return &mcp.Envelope{OK: true, Data: json.RawMessage(
-				`{"id":"zettel-20261011-stand-up","path":"30_Resources/zettel-20261011-stand-up.md"}`)}, nil
-		}
-	case "vault-status-mixed":
-		// Six signals as a host with no cost or DR-drill logs yet answers
-		// them, one detail cut by truncate: yellow overall, exit 1.
-		vaultStatusRunFn = func(context.Context, *cobra.Command) (*statusReport, error) {
-			return assembleReport([]statusSignal{
-				{Label: "MCP liveness", Band: bandGreen, Detail: "MCP responsive (25 tools advertised)"},
-				{Label: "vault_health composite", Band: bandYellow, Detail: "vault-health-score: 60 (yellow)"},
-				{Label: "audit-chain integrity", Band: bandGreen, Detail: "all 8 streams verified for current month"},
-				{Label: "cost-tracker headroom", Band: bandYellow, Detail: "no cost-*.jsonl found — Phase 21d daemon not yet shipped (fallback only)"},
-				{Label: "dedup gate readiness", Band: bandGreen, Detail: "create_note advertises check_dedup_before_create (Phase 17 deployed)"},
-				{Label: "last DR-drill age", Band: bandYellow, Detail: "dr-drill-*.jsonl present but unreadable: " +
-					truncate("open /srv/vault-ai/_tooling/logs/dr-drill-2026-09.jsonl: permission denied — проверьте права доступа", 80)},
-			}), nil
-		}
-	case "predict-projection":
-		predictMCPCallFn = func(count int) (*predictResult, error) {
-			return &predictResult{
-				CurrentRowsPerStream:  map[string]int{"search": 70, "mcp": 40, "dedup": 10},
-				ProjectedNewRows:      5 * count,
-				EstimatedDedupSeconds: 3.5,
-				ProjectedSegmentCount: 7,
-			}, nil
-		}
-	case "vault-status-red":
-		vaultStatusRunFn = func(context.Context, *cobra.Command) (*statusReport, error) {
-			return &statusReport{OverallBand: bandRed, ExitCode: 2}, nil
 		}
 	default:
 		fmt.Fprintf(os.Stderr, "EXECUTE-CHILD-UNKNOWN-STUB %q\n", name)
@@ -387,8 +320,7 @@ func runExecuteChild(t *testing.T, c errorCase) (code int, stdout, stderr string
 	// fails at once and the case fails by name; the per-case 30 s deadline
 	// above bounds any other block.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	// The environment is built, not inherited: a COLUMNS, NO_COLOR, CI or
-	// VAULT_AI_REPO_ROOT in the developer's shell must not reach the case.
+	// The environment is built, not inherited: COLUMNS, NO_COLOR or CI in the developer's shell must not reach the case.
 	cmd.Env = []string{
 		executeChildEnv + "=1",
 		executeArgsEnv + "=" + string(argv),
@@ -627,16 +559,16 @@ func TestRootProtocolBranches(t *testing.T) {
 	}{
 		{"nil", nil, "", 0},
 		{"silent", &cliErrorWithExit{code: 2, msg: ""}, "", 2},
-		{"cli-exit", &cliErrorWithExit{code: 4, msg: "backup-verify: no logs"}, "backup-verify: no logs", 4},
+		{"cli-exit", &cliErrorWithExit{code: 4, msg: "proxy check failed"}, "proxy check failed", 4},
 		{"wrapped cli-exit keeps the wrapper's text",
-			fmt.Errorf("vault: %w", &cliErrorWithExit{code: 5, msg: "inner"}), "vault: inner", 5},
+			fmt.Errorf("proxy: %w", &cliErrorWithExit{code: 5, msg: "inner"}), "proxy: inner", 5},
 		{"wrapped silent prints the wrapper's text",
 			fmt.Errorf("context: %w", &cliErrorWithExit{code: 3, msg: ""}), "context: ", 3},
 		{"plain", errors.New("plain failure"), "plain failure", 1},
 		{"cancelled by SIGINT", &output.Cancelled{Signal: os.Interrupt}, "", 130},
 		{"wrapped cancelled by SIGTERM", fmt.Errorf("confirm: %w", &output.Cancelled{Signal: syscall.SIGTERM}), "", 143},
 		{"cancelled by SIGHUP beats a cli exit in the same chain", fmt.Errorf("%w: %w",
-			&cliErrorWithExit{code: 2, msg: "band"}, &output.Cancelled{Signal: syscall.SIGHUP}), "", 129},
+			&cliErrorWithExit{code: 2, msg: "failure"}, &output.Cancelled{Signal: syscall.SIGHUP}), "", 129},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			msg, code := run(c.err)
@@ -695,7 +627,7 @@ func TestRootProblemSelects(t *testing.T) {
 	}{
 		{"nil", nil, output.Problem{}, false},
 		{"silent", &cliErrorWithExit{code: 2, msg: ""}, output.Problem{}, false},
-		{"cli-exit", &cliErrorWithExit{code: 4, msg: "backup-verify: no logs"}, output.Problem{Title: "backup-verify: no logs"}, true},
+		{"cli-exit", &cliErrorWithExit{code: 4, msg: "proxy check failed"}, output.Problem{Title: "proxy check failed"}, true},
 		{"plain", errors.New("plain failure"), output.Problem{Title: "plain failure"}, true},
 		{"a carrier", carriedProblemError, carried, true},
 		{"a carrier wrapped with %w", fmt.Errorf("proxy not ready for reload: %w", carriedProblemError), carried, true},
@@ -889,8 +821,8 @@ func TestGroupsRejectStrayWords(t *testing.T) {
 			}
 		}
 	}
-	if groups < 4 {
-		t.Fatalf("found %d commands with subcommands; ws, proxy, proxy profile and vault all have some", groups)
+	if groups < 3 {
+		t.Fatalf("found %d commands with subcommands; ws, proxy and proxy profile all have some", groups)
 	}
 	// A near miss under a group gets suggestions, as one at the root does.
 	if ue := unknownSubcommand(proxyCmd, "stauts"); strings.Join(ue.suggestions, ",") != "status" {

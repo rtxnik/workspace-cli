@@ -18,7 +18,6 @@ func repoList() []string {
 	base := filepath.Join(home, "projects")
 	return []string{
 		filepath.Join(base, "workspace-cli"),
-		filepath.Join(base, "vault-ai"),
 		filepath.Join(base, "dotfiles"),
 	}
 }
