@@ -8,7 +8,7 @@ ws, a Go CLI that manages DevPod workspaces, with transparent proxy support.
   `gofmt`, with the Go toolchain that `go.mod` names. The `gates` CI workflow runs the same script.
 - CI only (`.github/workflows/ci.yml`): golangci-lint (`make lint`), the 30% coverage threshold,
   the output mutation harness (`make test-mutation`, `make lint-mutation`) and the proxy datapath
-  jobs, which need Docker, root and kernel modules. `release.yml` and `security.yml` run apart.
+  jobs, which need Docker, root and kernel modules. `goreleaser.yml` and `security.yml` run apart.
 - Build: `make build` makes the `ws` binary.
 - Gates: `prek run --all-files` — file checks and secrets in staged changes; the commit-msg hook
   rejects AI attribution. CI runs both again and scans the pushed commits for secrets.
