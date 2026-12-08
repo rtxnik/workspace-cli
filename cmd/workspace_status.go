@@ -15,11 +15,14 @@ var probeRepoFn = workspace.ProbeRepo
 
 func repoList() []string {
 	home, _ := os.UserHomeDir()
-	base := filepath.Join(home, "projects")
-	return []string{
-		filepath.Join(base, "workspace-cli"),
-		filepath.Join(base, "dotfiles"),
+	repos := []string{"workspace-cli", "dotfiles"}
+	for i, name := range repos {
+		repos[i] = filepath.Join(home, "orca", "projects", "workstation", name)
+		if _, err := os.Stat(repos[i]); os.IsNotExist(err) {
+			repos[i] = filepath.Join(home, "projects", name)
+		}
 	}
+	return repos
 }
 
 func runWorkspaceStatus() []workspace.RepoStatus {

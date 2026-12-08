@@ -191,29 +191,22 @@ chmod 0755 "${workdir}/ws"
 # overwriting an existing signed binary that way makes every subsequent exec
 # die with SIGKILL until the file is recreated.
 dest_dir="${PREFIX}/bin"; dest="${dest_dir}/ws"
-staged="${dest_dir}/.ws.staged.$$"
-if [ -w "$PREFIX" ] || { [ -d "$dest_dir" ] && [ -w "$dest_dir" ]; } || mkdir -p "$dest_dir" 2>/dev/null; then
-    info "installing to ${dest}"
-    if ! { mkdir -p "$dest_dir" && cp "${workdir}/ws" "$staged" && chmod 0755 "$staged" && mv -f "$staged" "$dest"; }; then
-        rm -f "$staged" 2>/dev/null
-        die "failed to install to ${dest}"
-    fi
-elif command -v sudo >/dev/null 2>&1; then
-    info "installing to ${dest} (requires sudo)"
-    if ! sudo sh -c "mkdir -p '$dest_dir' && cp '${workdir}/ws' '$staged' && chmod 0755 '$staged' && mv -f '$staged' '$dest'"; then
-        sudo rm -f "$staged" 2>/dev/null
-        die "failed to install to ${dest} (sudo)"
-    fi
-else
-    die "cannot write to ${dest_dir} and sudo unavailable; set PREFIX to a writable location (e.g. PREFIX=\$HOME/.local)"
+[ ! -d "$dest" ] || die "install destination $dest is a directory"
+elevate=""
+if ! { mkdir -p "$dest_dir" 2>/dev/null && [ -w "$dest_dir" ]; }; then
+    command -v sudo >/dev/null 2>&1 || die "cannot write to $dest_dir; set PREFIX to a writable location"
+    elevate=sudo
+    sudo mkdir -p "$dest_dir" || die "cannot create $dest_dir"
 fi
-
-# Smoke-check: the installed binary must actually execute. "Installed" must
-# mean "runs", not "file copied" — this catches a broken binary and, on macOS,
-# a stale per-inode code-signature cache (file present, every exec SIGKILLed).
-if ! "$dest" version >/dev/null 2>&1 && ! "$dest" --version >/dev/null 2>&1; then
-    die "installed binary at ${dest} failed to execute; remove it (rm '${dest}') and re-run this installer"
+info "installing to $dest"
+staged=$($elevate mktemp "$dest_dir/.ws.staged.XXXXXXXX") || die "cannot stage ws in $dest_dir"
+trap '$elevate rm -f "$staged"; rm -rf "$workdir"' EXIT
+$elevate cp "$workdir/ws" "$staged" || die "failed to stage ws"
+$elevate chmod 0755 "$staged" || die "failed to chmod staged ws"
+if ! "$staged" version >/dev/null 2>&1 && ! "$staged" --version >/dev/null 2>&1; then
+    die "new binary failed to execute; keeping the current installation"
 fi
+$elevate mv -f "$staged" "$dest" || die "failed to install to $dest"
 
 info "installed ws ${version} to ${dest}"
 info "ensure ${dest_dir} is on your PATH; run 'ws --help' to start."

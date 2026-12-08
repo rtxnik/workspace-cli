@@ -131,7 +131,6 @@ var commonImages = []huh.Option[string]{
 	huh.NewOption("Ubuntu 24.04 (default)", "mcr.microsoft.com/devcontainers/base:ubuntu-24.04"),
 	huh.NewOption("Ubuntu 22.04", "mcr.microsoft.com/devcontainers/base:ubuntu-22.04"),
 	huh.NewOption("Debian Bookworm", "mcr.microsoft.com/devcontainers/base:debian-bookworm"),
-	huh.NewOption("Alpine 3.20", "mcr.microsoft.com/devcontainers/base:alpine-3.20"),
 }
 
 var commonTools = []huh.Option[string]{

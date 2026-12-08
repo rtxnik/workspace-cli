@@ -121,7 +121,10 @@ func restoreProxy(ctx context.Context, cli DockerClient, proxy egressComponent, 
 		return errors.New("previous proxy container is missing")
 	}
 	if backup.NetworkSettings.Networks[proxy.stack.ClientNetwork] == nil {
-		if err := cli.NetworkConnect(op, clientID, id, proxy.clientEndpoint()); err != nil {
+		// A stopped container keeps this config verbatim until its next start.
+		endpoint := proxy.clientEndpoint()
+		endpoint.NetworkID = clientID
+		if err := cli.NetworkConnect(op, clientID, id, endpoint); err != nil {
 			return fmt.Errorf("restore the previous client endpoint: %w", err)
 		}
 	}

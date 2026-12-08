@@ -187,9 +187,22 @@ func SelectOfflineProfile(cfg config.Config, name string) error {
 	if !json.Valid(data) {
 		return fmt.Errorf("offline Xray profile %q contains invalid JSON", name)
 	}
-	relative, err := filepath.Rel(filepath.Dir(cfg.XrayConfig), path)
+	relative, err := relativeProfileTarget(cfg.XrayConfig, path)
 	if err != nil {
 		return err
 	}
 	return fsutil.AtomicSymlink(relative, cfg.XrayConfig)
+}
+
+// Each configured path can be relative to the process working directory.
+func relativeProfileTarget(configPath, profilePath string) (string, error) {
+	base, err := filepath.Abs(filepath.Dir(configPath))
+	if err != nil {
+		return "", err
+	}
+	target, err := filepath.Abs(profilePath)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Rel(base, target)
 }

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/rtxnik/workspace-cli/internal/config"
@@ -40,15 +41,9 @@ func Resolve(cfg config.Config, name string) error {
 
 // Create sets up a new workspace directory with devcontainer config.
 //
-// The workspace directory is made with Mkdir, so a directory that is already
-// there — another ws new made it since the caller checked — is refused with
-// an error that is os.ErrExist, and nothing is written into it. A directory
-// this call made is removed again when a later step fails, so a failed ws new
-// leaves nothing behind that the next ws new would refuse as existing. The
-// error returned does not change.
-func Create(ctx context.Context, cfg config.Config, name, profile string, mode config.EgressMode) (err error) {
+// The final name is published only after every file is ready.
+func Create(ctx context.Context, cfg config.Config, name, profile string, mode config.EgressMode) error {
 	wsDir := filepath.Join(cfg.WorkspacesDir, name)
-	dcDir := filepath.Join(wsDir, ".devcontainer")
 	profileDir := filepath.Join(cfg.ProfilesDir, profile)
 	if Exists(cfg, name) {
 		return &os.PathError{Op: "mkdir", Path: wsDir, Err: os.ErrExist}
@@ -85,16 +80,14 @@ func Create(ctx context.Context, cfg config.Config, name, profile string, mode c
 	if err := os.MkdirAll(filepath.Dir(wsDir), 0o755); err != nil {
 		return fmt.Errorf("create workspace dir: %w", err)
 	}
-	if err := os.Mkdir(wsDir, 0o755); err != nil {
-		return fmt.Errorf("create workspace dir: %w", err)
+	staged, err := os.MkdirTemp(cfg.WorkspacesDir, ".ws-new-")
+	if err != nil {
+		return fmt.Errorf("stage workspace: %w", err)
 	}
-	defer func() {
-		if err != nil {
-			_ = os.RemoveAll(wsDir)
-		}
-	}()
-
-	if err := os.Mkdir(dcDir, 0o755); err != nil {
+	defer func() { _ = os.RemoveAll(staged) }()
+	stagedWorkspace := filepath.Join(staged, name)
+	dcDir := filepath.Join(stagedWorkspace, ".devcontainer")
+	if err := os.MkdirAll(dcDir, 0o755); err != nil {
 		return fmt.Errorf("create workspace dir: %w", err)
 	}
 
@@ -156,6 +149,9 @@ func Create(ctx context.Context, cfg config.Config, name, profile string, mode c
 		}
 	}
 
+	if err := publishWorkspace(stagedWorkspace, wsDir); err != nil {
+		return &os.LinkError{Op: "publish workspace", Old: stagedWorkspace, New: wsDir, Err: err}
+	}
 	return nil
 }
 
@@ -173,7 +169,7 @@ func List(cfg config.Config) ([]Info, error) {
 
 	var workspaces []Info
 	for _, e := range entries {
-		if !e.IsDir() {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".ws-new-") {
 			continue
 		}
 		name := e.Name()
@@ -194,7 +190,7 @@ func List(cfg config.Config) ([]Info, error) {
 // devpodStatuses queries devpod for workspace statuses.
 func devpodStatuses() map[string]string {
 	result := make(map[string]string)
-	out, err := procx.Run(context.Background(), timeoutProbe, devpodBin, "list", "--output", "json")
+	ids, err := devpodIDs(context.Background())
 	if err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
 			output.Warn("devpod not found in PATH, workspace statuses unavailable")
@@ -204,20 +200,56 @@ func devpodStatuses() map[string]string {
 		return result
 	}
 
-	var items []struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(out, &items); err != nil {
-		return result
-	}
-	for _, item := range items {
-		out, err := procx.RunCombined(context.Background(), timeoutProbe, devpodBin, "status", item.ID)
-		if err != nil {
-			continue
+	for _, id := range ids {
+		status, err := devpodStatus(context.Background(), id)
+		if err == nil {
+			result[id] = status
 		}
-		result[item.ID] = parseDevpodStatus(string(out))
 	}
 	return result
+}
+
+func devpodIDs(ctx context.Context) ([]string, error) {
+	data, err := procx.Run(ctx, timeoutProbe, devpodBin, "list", "--output", "json")
+	if err != nil {
+		return nil, fmt.Errorf("devpod list: %w", err)
+	}
+	var items []struct{ ID string }
+	if err := json.Unmarshal(data, &items); err != nil || items == nil {
+		return nil, errors.New("invalid workspace list from devpod")
+	}
+	ids := make([]string, 0, len(items))
+	for _, item := range items {
+		if item.ID == "" {
+			return nil, errors.New("workspace in devpod list has no ID")
+		}
+		ids = append(ids, item.ID)
+	}
+	return ids, nil
+}
+
+func devpodStatus(ctx context.Context, name string) (string, error) {
+	out, err := procx.RunCombined(ctx, timeoutProbe, devpodBin, "status", name)
+	if err != nil {
+		return "", fmt.Errorf("devpod status %s: %w", name, err)
+	}
+	status := parseDevpodStatus(string(out))
+	if status == "" {
+		return "", fmt.Errorf("devpod returned no status for %s", name)
+	}
+	return status, nil
+}
+
+// Status distinguishes an unregistered workspace from a failed provider query.
+func Status(ctx context.Context, name string) (string, error) {
+	ids, err := devpodIDs(ctx)
+	if err != nil {
+		return "", err
+	}
+	if !slices.Contains(ids, name) {
+		return "NotCreated", nil
+	}
+	return devpodStatus(ctx, name)
 }
 
 // readProfile reads the WORKSPACE_PROFILE env var from devcontainer.json.
@@ -269,6 +301,7 @@ func stripJSONCComments(s string) (string, error) {
 	b.Grow(len(s))
 	inString := false
 	pendingComma := false
+	var previous byte
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if inString {
@@ -281,6 +314,7 @@ func stripJSONCComments(s string) (string, error) {
 				continue
 			}
 			if c == '"' {
+				previous = c
 				inString = false
 			}
 			continue
@@ -301,6 +335,7 @@ func stripJSONCComments(s string) (string, error) {
 				b.WriteByte('\n')
 			}
 		case c == '/' && i+1 < len(s) && s[i+1] == '*':
+			b.WriteByte(' ') // A block comment separates tokens.
 			i += 2
 			for i+1 < len(s) && (s[i] != '*' || s[i+1] != '/') {
 				i++
@@ -310,8 +345,12 @@ func stripJSONCComments(s string) (string, error) {
 			}
 			i++ // consume the '*'; the loop's i++ consumes the '/'
 		case c == ',':
+			if pendingComma || previous == '[' || previous == '{' {
+				return "", errors.New("unexpected comma")
+			}
 			pendingComma = true // deferred; dropped if the next token closes a container
 		case c == '}' || c == ']':
+			previous = c
 			pendingComma = false
 			b.WriteByte(c)
 		case c == ' ' || c == '\t' || c == '\n' || c == '\r':
@@ -322,6 +361,7 @@ func stripJSONCComments(s string) (string, error) {
 				pendingComma = false
 			}
 			b.WriteByte(c)
+			previous = c
 		}
 	}
 	if pendingComma {

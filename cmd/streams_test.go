@@ -74,11 +74,15 @@ list)
 	echo '[{"id":"api"},{"id":"web-frontend"},{"id":"ml-training"},{"id":"ops"}]'
 	;;
 status)
+	[ "$FAKE_DEVPOD" != status-fail ] || exit 3
 	case "$2" in
 	api | web-frontend) echo "info Workspace '$2' is 'Running'" ;;
 	ml-training) echo "info Workspace '$2' is 'Busy'" ;;
 	ops) echo "info Workspace '$2' is 'Stopped'" ;;
 	esac
+	;;
+logs | ssh)
+	[ "$FAKE_DEVPOD" != trace-logs ] || echo "$*"
 	;;
 up | stop | delete)
 	echo "[12:01:30] info $1 $2: step one"
@@ -292,6 +296,13 @@ var streamsRows = []streamsRow{
 		stderr: "~ Checking workspace\n✓ Checking workspace  <t>\n~ Starting container\n✓ Starting container  <t>\n"},
 	{name: "ws restart: succeeds, nothing from the child", setup: ordinaryWorkspace("api"), args: []string{"restart", "api"},
 		stderr: "~ Stopping workspace\n✓ Stopping workspace  <t>\n~ Starting container\n✓ Starting container  <t>\n"},
+	{name: "ws restart: unknown status", setup: ordinaryWorkspace("api"), args: []string{"restart", "api"},
+		env: []string{"FAKE_DEVPOD=status-fail"}, code: 1, stderr: "✗ devpod status api: exit status 3\n"},
+	{name: "ws logs: running workspace with an old proxy template", args: []string{"logs", "api"},
+		env: []string{"FAKE_DEVPOD=trace-logs"}, code: 1,
+		stderr: "✗ workspace uses an older proxy template; migrate its devcontainer before\n  starting it\n"},
+	{name: "ws logs: stopped workspace", args: []string{"logs", "ops"}, env: []string{"FAKE_DEVPOD=trace-logs"}, stdout: "logs ops\n"},
+	{name: "ws logs: running workspace", setup: ordinaryWorkspace("api"), args: []string{"logs", "api"}, env: []string{"FAKE_DEVPOD=trace-logs"}, stdout: "ssh api --command journalctl --user -n 50 --no-pager\n"},
 	{name: "ws stop: the child fails", args: []string{"stop", "api"}, env: []string{"FAKE_DEVPOD=fail"}, code: 1,
 		stderr: "~ Stopping workspace \"api\"\n" +
 			"✗ Stopping workspace \"api\"  <t>\n" +
@@ -303,17 +314,20 @@ var streamsRows = []streamsRow{
 		stderr: "✗ Workspace \"nosuch\" not found\n\n  1. List workspaces  ws list\n  2. Create it        ws new nosuch\n"},
 	{name: "ws delete --force: missing", args: []string{"delete", "--force", "nosuch"}, code: 1, stderr: deleteNotFound},
 	{name: "ws delete: missing, no confirmation", args: []string{"delete", "nosuch"}, code: 1, stderr: deleteNotFound},
-	{name: "ws delete: devpod delete fails", args: []string{"delete", "--force", "ops"}, env: []string{"FAKE_DEVPOD=fail"},
+	{name: "ws delete: devpod delete fails", args: []string{"delete", "--force", "ops"}, env: []string{"FAKE_DEVPOD=fail"}, code: 1,
 		stderr: "~ Deleting workspace \"ops\"\n" +
-			"✓ Deleting workspace \"ops\"  <t>\n" +
-			"⚠ devpod delete: exit status 1\n" +
+			"✗ Deleting workspace \"ops\"  <t>\n" +
+			"✗ devpod delete: exit status 1\n" +
 			"  [12:01:30] info delete ops: step one\n" +
 			"  [12:01:31] info delete ops: step two\n" +
 			"  [12:01:32] fatal delete ops: denied: requested access to the resource is\n" +
 			"  denied\n",
+		after: workspaceKept("ops")},
+	{name: "ws delete: never registered", args: []string{"delete", "--force", "legacy-billing"}, env: []string{"FAKE_DEVPOD=fail"},
+		stderr: "~ Deleting workspace \"legacy-billing\"\n✓ Deleting workspace \"legacy-billing\"  <t>\n",
 		after: func(t *testing.T, fx streamsFixture) {
-			if _, err := os.Stat(filepath.Join(fx.home, "workspaces", "ops")); !errors.Is(err, os.ErrNotExist) {
-				t.Errorf("the workspace directory is still there: %v", err)
+			if _, err := os.Stat(filepath.Join(fx.home, "workspaces", "legacy-billing")); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("local-only workspace was not removed: %v", err)
 			}
 		}},
 	{name: "ws delete: no terminal", args: []string{"delete", "ops"}, code: 1, stderr: deleteNoTerminal,
@@ -805,9 +819,7 @@ func TestStartRefusesAnEntryThatDoesNotResolve(t *testing.T) {
 
 // TestDeleteKeepsDevpodsLinesOutOfARemovalFailure: when devpod has deleted
 // its workspace and the directory then cannot be removed, the Problem the
-// root prints names the directory and has the removal's error as its cause —
-// not devpod's output, which is all the task's log holds, and which a failed
-// devpod delete has already printed under its warning.
+// root prints names the directory and has the removal's error as its cause rather than the child process output.
 func TestDeleteKeepsDevpodsLinesOutOfARemovalFailure(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root removes the entries of a read-only directory")
@@ -833,6 +845,9 @@ func TestDeleteKeepsDevpodsLinesOutOfARemovalFailure(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = deleteCmd.Flags().Set("force", "false") })
 
+	previousCtx := deleteCmd.Context()
+	deleteCmd.SetContext(t.Context())
+	t.Cleanup(func() { deleteCmd.SetContext(previousCtx) })
 	var err error
 	_ = captureStderr(t, func() { err = deleteCmd.RunE(deleteCmd, []string{"ops"}) })
 	if !errors.Is(err, os.ErrPermission) {
@@ -930,10 +945,13 @@ esac
 func TestWorkspaceSelectorOutcomes(t *testing.T) {
 	root := t.TempDir()
 	bin, wsRoot, devpodLog := filepath.Join(root, "bin"), filepath.Join(root, "workspaces"), filepath.Join(root, "devpod.log")
-	for _, dir := range []string{bin, filepath.Join(wsRoot, "api"), filepath.Join(wsRoot, "ops")} {
+	for _, dir := range []string{bin, filepath.Join(wsRoot, "api", ".devcontainer"), filepath.Join(wsRoot, "ops")} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := os.WriteFile(filepath.Join(wsRoot, "api", ".devcontainer", "devcontainer.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(bin, "devpod"), []byte(selectorFakeDevpod), 0o755); err != nil {
 		t.Fatal(err)

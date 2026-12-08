@@ -109,3 +109,18 @@ func TestRun_NotFoundIsUnwrapped(t *testing.T) {
 		t.Fatalf("errors.Is(err, exec.ErrNotFound) = false; err=%v", err)
 	}
 }
+
+func TestInheritedOutputPipeIsBounded(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  func(context.Context, time.Duration, string, ...string) ([]byte, error)
+	}{{"stdout", Run}, {"combined", RunCombined}} {
+		t.Run(tc.name, func(t *testing.T) {
+			start := time.Now()
+			_, err := tc.run(context.Background(), 100*time.Millisecond, "sh", "-c", "sleep 3 & wait")
+			if elapsed := time.Since(start); err == nil || elapsed >= 2*time.Second {
+				t.Fatalf("inherited pipe delayed cancellation: elapsed=%v err=%v", elapsed, err)
+			}
+		})
+	}
+}

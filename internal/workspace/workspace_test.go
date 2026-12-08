@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/rtxnik/workspace-cli/internal/config"
 )
@@ -265,5 +267,79 @@ func TestPatchProxyNetworkAtomicRewrite(t *testing.T) {
 	entries, _ := os.ReadDir(dir)
 	if len(entries) != 1 {
 		t.Errorf("dir has %d entries, want 1 (temp remnant?): %v", len(entries), entries)
+	}
+}
+
+func TestStartupRequiresLocalManifest(t *testing.T) {
+	cfg := config.Config{WorkspacesDir: t.TempDir()}
+	if endpoint, err := Startup(t.Context(), cfg, "external"); err != nil || endpoint != "" {
+		t.Fatalf("external workspace: %q, %v", endpoint, err)
+	}
+	if err := os.Mkdir(filepath.Join(cfg.WorkspacesDir, "incomplete"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Startup(t.Context(), cfg, "incomplete"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("incomplete local workspace: %v", err)
+	}
+}
+
+func TestPublishWorkspacePreservesExistingEmptyDirectory(t *testing.T) {
+	dir := t.TempDir()
+	staged, target := filepath.Join(dir, "staged"), filepath.Join(dir, "winner")
+	for _, path := range []string{staged, target} {
+		if err := os.Mkdir(path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := publishWorkspace(staged, target); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("publish over existing directory: %v", err)
+	}
+}
+
+func TestInvalidJSONCTokensStayInvalid(t *testing.T) {
+	for _, input := range []string{"[80/* note */80]", "[1,,2]", "[1,,]", "[,]", "{,}"} {
+		clean, err := stripJSONCComments(input)
+		if err == nil && json.Valid([]byte(clean)) {
+			t.Errorf("accepted malformed %q as %q", input, clean)
+		}
+	}
+}
+
+func TestCreatePublishesOnlyAfterCopy(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.Config{WorkspacesDir: filepath.Join(root, "workspaces"), ProfilesDir: root}
+	profile := filepath.Join(root, "profile")
+	if err := os.Mkdir(profile, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(profile, "devcontainer.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fifo := filepath.Join(profile, "Dockerfile")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- Create(t.Context(), cfg, "example", "profile", config.EgressNone) }()
+	// Opening the writer synchronizes with Create copying the Dockerfile.
+	writer := make(chan *os.File, 1)
+	go func() {
+		f, _ := os.OpenFile(fifo, os.O_WRONLY, 0)
+		writer <- f
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("Create returned before copy: %v", err)
+	case file := <-writer:
+		if file == nil {
+			t.Fatal("could not open the Dockerfile fixture")
+		}
+		visible := Exists(cfg, "example")
+		_ = file.Close()
+		if err := <-done; err != nil || visible || !Exists(cfg, "example") {
+			t.Fatalf("visible during copy: %t, Create: %v", visible, err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Create never reached the Dockerfile")
 	}
 }

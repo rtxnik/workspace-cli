@@ -21,13 +21,13 @@ func NormalizePinSHA256(pin string) (string, error) {
 	if strings.Contains(pin, ":") || isHex64(pin) {
 		b, err := hex.DecodeString(strings.ReplaceAll(pin, ":", ""))
 		if err != nil || len(b) != 32 {
-			return "", fmt.Errorf("invalid pin sha256 %q: want 32-byte hex or base64", pin)
+			return "", fmt.Errorf("invalid pin sha256: want 32-byte hex or base64")
 		}
 		return hex.EncodeToString(b), nil
 	}
 	b, err := base64.StdEncoding.DecodeString(pin)
 	if err != nil || len(b) != 32 {
-		return "", fmt.Errorf("invalid pin sha256 %q: want 32-byte hex or base64", pin)
+		return "", fmt.Errorf("invalid pin sha256: want 32-byte hex or base64")
 	}
 	return hex.EncodeToString(b), nil
 }

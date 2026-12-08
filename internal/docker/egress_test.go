@@ -110,18 +110,12 @@ func (f *stackFixture) ContainerCreate(_ context.Context, c *container.Config, h
 	links := make(map[string]*network.EndpointSettings)
 	if n != nil {
 		for key, entry := range n.EndpointsConfig {
-			v := f.networks[key]
-			entry.NetworkID = v.ID
-			if entry.IPAMConfig != nil {
-				entry.IPAddress = entry.IPAMConfig.IPv4Address
-				v.Containers[id] = network.EndpointResource{Name: name, IPv4Address: entry.IPAddress + "/16"}
-			}
 			links[key] = entry
 		}
 	}
 	f.containers[name] = container.InspectResponse{
 		ContainerJSONBase: &container.ContainerJSONBase{ID: id, Name: "/" + name, HostConfig: h, Image: c.Image,
-			State: &container.State{Health: &container.Health{Status: container.Starting}}},
+			State: &container.State{Status: "created", Health: &container.Health{Status: container.Starting}}},
 		Config: c, NetworkSettings: &container.NetworkSettings{Networks: links},
 	}
 	return container.CreateResponse{ID: id}, nil
@@ -144,7 +138,15 @@ func (f *stackFixture) ContainerStart(_ context.Context, id string, _ container.
 		f.failOnce = ""
 		return errors.New("synthetic start failure")
 	}
-	v.State.Running, v.State.Health.Status = true, container.Healthy
+	for key, entry := range v.NetworkSettings.Networks {
+		n := f.networks[key]
+		entry.NetworkID = n.ID
+		if entry.IPAMConfig != nil {
+			entry.IPAddress = entry.IPAMConfig.IPv4Address
+			n.Containers[id] = network.EndpointResource{Name: name, IPv4Address: entry.IPAddress + "/16"}
+		}
+	}
+	v.State.Status, v.State.Running, v.State.Health.Status = "running", true, container.Healthy
 	return nil
 }
 func (f *stackFixture) ContainerStop(_ context.Context, id string, _ container.StopOptions) error {
@@ -153,7 +155,11 @@ func (f *stackFixture) ContainerStop(_ context.Context, id string, _ container.S
 		return errdefs.ErrNotFound
 	}
 	f.actions = append(f.actions, "stop "+name)
-	v.State.Running, v.State.Health.Status = false, container.Unhealthy
+	for key, endpoint := range v.NetworkSettings.Networks {
+		endpoint.IPAddress = ""
+		delete(f.networks[key].Containers, id)
+	}
+	v.State.Status, v.State.Running, v.State.Health.Status = "exited", false, container.Unhealthy
 	return nil
 }
 func (f *stackFixture) ContainerRename(_ context.Context, id, newName string) error {
@@ -186,16 +192,14 @@ func (f *stackFixture) NetworkDisconnect(_ context.Context, netID, id string, _ 
 	return errdefs.ErrNotFound
 }
 func (f *stackFixture) NetworkConnect(_ context.Context, netID, id string, opts *network.EndpointSettings) error {
-	ctr, v, ok := f.find(id)
+	_, v, ok := f.find(id)
 	if !ok {
 		return errdefs.ErrNotFound
 	}
 	for name, n := range f.networks {
 		if n.ID == netID {
 			f.actions = append(f.actions, "attach "+name)
-			opts.NetworkID, opts.IPAddress = netID, opts.IPAMConfig.IPv4Address
 			v.NetworkSettings.Networks[name] = opts
-			n.Containers[id] = network.EndpointResource{Name: ctr, IPv4Address: opts.IPAddress + "/16"}
 			return nil
 		}
 	}
@@ -381,6 +385,20 @@ func TestManagedStackLifecycle(t *testing.T) {
 			if err := f.NetworkDisconnect(t.Context(), client.ID, lastGood.ID, false); err != nil {
 				t.Fatal(err)
 			}
+			component := egressComponent{stack, false}
+			if _, err := component.create(t.Context(), f, lastGood.Image, lastGood.HostConfig.Mounts[0].Source); err != nil {
+				t.Fatal(err)
+			}
+			candidate := f.containers[stack.Proxy]
+			candidate.NetworkSettings.Networks[stack.ClientNetwork].NetworkID = "another-network"
+			if err := run(EgressRecover, ""); err == nil || !strings.Contains(err.Error(), "wrong Docker network ID") {
+				t.Fatalf("recovery accepted a foreign endpoint: %v", err)
+			}
+			candidate.NetworkSettings.Networks[stack.ClientNetwork].NetworkID = ""
+			f.failOnce = stack.Proxy
+			if err := run(EgressRecover, ""); err == nil || !strings.Contains(err.Error(), "synthetic start failure") {
+				t.Fatalf("expected an interrupted restore after the client reconnect: %v", err)
+			}
 			if err := run(EgressRecover, ""); err != nil || f.containers[stack.Proxy].ID != lastGood.ID {
 				t.Fatalf("interrupted transaction recovery = %v", err)
 			}
@@ -544,5 +562,87 @@ func TestProbeStackChecksTheSelectedDevPod(t *testing.T) {
 	before = calls["ip"]
 	if _, err := ProbeStack(t.Context(), cfg, mode, ""); err == nil || calls["ip"] != before {
 		t.Fatal("probe reached a dual-network container")
+	}
+}
+
+func TestOwnedProxyCapsAndDownWithoutLocalAssets(t *testing.T) {
+	cfg, f := testStackFixture(t)
+	stack := config.EgressPrimary.Stack()
+	if err := ManageStack(t.Context(), cfg, stack.Mode, EgressUp, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	proxy := f.containers[stack.Proxy]
+	for _, cap := range []string{"NET_ADMIN", "CAP_NET_ADMIN"} {
+		proxy.HostConfig.CapAdd = []string{cap}
+		if _, err := StackReady(t.Context(), cfg, stack.Mode, ""); err != nil {
+			t.Errorf("Docker capability %s: %v", cap, err)
+		}
+	}
+	verifyEgressRecipe = proxyrecipe.VerifyEgress // empty fixture directory
+	proxy.HostConfig.CapAdd = nil
+	if err := ManageStack(t.Context(), cfg, stack.Mode, EgressDown, "", nil); err == nil || !proxy.State.Running {
+		t.Fatalf("down accepted incompatible proxy: %v", err)
+	}
+	proxy.HostConfig.CapAdd = []string{"CAP_NET_ADMIN"}
+	if err := ManageStack(t.Context(), cfg, stack.Mode, EgressDown, "", nil); err != nil || proxy.State.Running {
+		t.Fatalf("down without recipe: %v", err)
+	}
+}
+
+func TestResidentialOnlyGuardMaintenance(t *testing.T) {
+	cfg, f := testStackFixture(t)
+	primary := config.EgressPrimary.Stack()
+	residential := config.EgressResidential.Stack()
+	if err := os.Remove(filepath.Join(cfg.EgressDir(), "primary.json")); err != nil {
+		t.Fatal(err)
+	}
+	run := func(action EgressAction) error {
+		return ManageStack(t.Context(), cfg, residential.Mode, action, "", nil)
+	}
+	if err := run(EgressUp); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{primary.Guard, residential.Guard, residential.Proxy} {
+		f.containers[name].Config.Labels[egressDigestLabel] = "old"
+		_, err := StackReady(t.Context(), cfg, residential.Mode, "")
+		if err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "rebuild --mode residential") {
+			t.Fatalf("stale %s was accepted or lacked a remedy: %v", name, err)
+		}
+		f.containers[name].Config.Labels[egressDigestLabel] = testRecipeDigest
+	}
+	for _, stack := range []config.Egress{primary, residential} {
+		f.networks[stack.ClientNetwork].Containers["client-"+string(stack.Mode)] =
+			network.EndpointResource{Name: "client-" + string(stack.Mode)}
+	}
+	both := []string{"client-primary", "client-residential"}
+	checkClients := func(mode config.EgressMode, action EgressAction, want []string) {
+		t.Helper()
+		clients, err := StackConnected(t.Context(), cfg, mode, action)
+		if err != nil || !slices.Equal(clients, want) {
+			t.Errorf("%s %s confirmation: %v %v, want %v", mode, action, clients, err, want)
+		}
+	}
+	checkClients(primary.Mode, EgressRecover, both)
+	checkClients(primary.Mode, EgressRebuild, both)
+	checkClients(residential.Mode, EgressRebuild, []string{"client-residential"})
+	for _, action := range []EgressAction{EgressRebuild, EgressRecover} {
+		old := f.containers[primary.Guard]
+		old.Config.Labels[egressDigestLabel] = "old"
+		checkClients(residential.Mode, action, both)
+		if err := run(action); err != nil {
+			t.Fatal(err)
+		}
+		if f.containers[primary.Guard].ID == old.ID || containerID(f.containers[primary.Proxy]) != "" {
+			t.Fatalf("%s did not repair the shared anchor independently", action)
+		}
+		if _, err := StackReady(t.Context(), cfg, residential.Mode, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	guard := f.containers[primary.Guard]
+	guard.State.Health.Status = container.Unhealthy
+	checkClients(residential.Mode, EgressRecover, both)
+	if err := run(EgressRecover); err != nil || !isHealthy(guard) {
+		t.Fatalf("recover unhealthy primary guard: %v", err)
 	}
 }

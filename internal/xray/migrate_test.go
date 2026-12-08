@@ -261,3 +261,56 @@ func TestEnsureMigratedFreshInstall(t *testing.T) {
 		t.Errorf("EnsureMigrated(allowMigrate=false) already-symlink: %v", err)
 	}
 }
+
+func TestMigrateCustomProfilesDirectory(t *testing.T) {
+	cfg := mkMigrateTestCfg(t)
+	cfg.XrayProfilesDir = t.TempDir()
+	const original = "{}"
+	if err := os.WriteFile(cfg.XrayConfig, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if migrated, err := MigrateLegacy(cfg); !migrated || err != nil {
+		t.Fatalf("migrate = %t, %v", migrated, err)
+	}
+	data, err := os.ReadFile(cfg.XrayConfig)
+	if err != nil || string(data) != original {
+		t.Fatalf("active profile = %q, %v", data, err)
+	}
+	if err := os.Remove(cfg.XrayConfig); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("profiles", "primary.json"), cfg.XrayConfig); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckRemovable(cfg, "primary"); err == nil {
+		t.Fatal("allowed deletion of primary through a stale migration link")
+	}
+	if name, err := ReadActiveProfileName(cfg); err == nil || name != "" {
+		t.Fatalf("dangling link reported active profile %q, %v", name, err)
+	}
+}
+
+func TestRelativeProfilesDirWithAbsoluteConfig(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	cfg := config.Config{XrayConfig: filepath.Join(root, "config.json"), XrayProfilesDir: "custom-profiles"}
+	if err := os.WriteFile(cfg.XrayConfig, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if migrated, err := MigrateLegacy(cfg); !migrated || err != nil {
+		t.Fatalf("migrate = %t, %v", migrated, err)
+	}
+	if data, err := os.ReadFile(cfg.XrayConfig); err != nil || string(data) != "{}" {
+		t.Fatalf("migrated config = %q, %v", data, err)
+	}
+	const next = `{"log":{}}`
+	if err := os.WriteFile(filepath.Join(cfg.XrayProfilesDir, "secondary.json"), []byte(next), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := SelectOfflineProfile(cfg, "secondary"); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(cfg.XrayConfig); err != nil || string(data) != next {
+		t.Fatalf("selected config = %q, %v", data, err)
+	}
+}

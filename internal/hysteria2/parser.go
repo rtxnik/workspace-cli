@@ -54,7 +54,7 @@ func Parse(uri string) (Config, error) {
 
 	u, err := url.Parse(normalized)
 	if err != nil {
-		return Config{}, fmt.Errorf("parse URI: %w", err)
+		return Config{}, fmt.Errorf("invalid Hysteria2 URI: check the address, port and URL escaping")
 	}
 	if u.User == nil {
 		return Config{}, fmt.Errorf("missing auth (password) in URI")
@@ -74,11 +74,8 @@ func Parse(uri string) (Config, error) {
 		return Config{}, fmt.Errorf("missing host in URI")
 	}
 	port, err := strconv.Atoi(u.Port())
-	if err != nil {
-		return Config{}, fmt.Errorf("invalid port %q: %w", u.Port(), err)
-	}
-	if port < 1 || port > 65535 {
-		return Config{}, fmt.Errorf("invalid port %d: must be 1-65535", port)
+	if err != nil || port < 1 || port > 65535 {
+		return Config{}, fmt.Errorf("invalid port: must be 1-65535")
 	}
 
 	q := u.Query()
@@ -126,7 +123,7 @@ func Parse(uri string) (Config, error) {
 		if v := q.Get("hopInterval"); v != "" {
 			n, err := strconv.Atoi(v)
 			if err != nil || n < 5 {
-				return Config{}, fmt.Errorf("invalid hopInterval %q: integer ≥5", v)
+				return Config{}, fmt.Errorf("invalid hopInterval: expected an integer ≥5")
 			}
 			cfg.HopInterval = n
 		}
@@ -139,7 +136,7 @@ func Parse(uri string) (Config, error) {
 	switch cfg.Congestion {
 	case "", "reno", "bbr", "brutal", "force-brutal":
 	default:
-		return Config{}, fmt.Errorf("invalid congestion %q: reno|bbr|brutal|force-brutal", cfg.Congestion)
+		return Config{}, fmt.Errorf("invalid congestion: expected reno, bbr, brutal or force-brutal")
 	}
 
 	// Defaults.

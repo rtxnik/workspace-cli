@@ -139,9 +139,13 @@ func TestSEC4_WorkspaceDelete_LeadingDashNameRejected(t *testing.T) {
 	}
 }
 
-// A valid workspace still deletes (devpod delete failure is tolerated with a
-// warning; the local directory is still removed).
+// A valid local workspace absent from the provider list can still be deleted.
 func TestV2a_WorkspaceDelete_ValidNameDeletes(t *testing.T) {
+	fx := newStreamsFixture(t)
+	t.Setenv("PATH", fx.bin)
+	oldCtx := deleteCmd.Context()
+	deleteCmd.SetContext(t.Context())
+	t.Cleanup(func() { deleteCmd.SetContext(oldCtx) })
 	wsRoot := t.TempDir()
 	wsDir := filepath.Join(wsRoot, "myws")
 	if err := os.MkdirAll(wsDir, 0o755); err != nil {

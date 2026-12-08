@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -325,20 +324,12 @@ var deleteCmd = &cobra.Command{
 			return nil
 		}
 
-		// devpod failing to delete its workspace is a warning, and the
-		// directory goes all the same; the warning carries devpod's last
-		// lines, which no longer reach the terminal. A directory that cannot
-		// be removed is a Problem of its own: the task's log holds devpod's
-		// lines, which are not its cause.
 		dir := filepath.Join(cfg.WorkspacesDir, name)
 		return output.Run(output.Task{
 			Title: fmt.Sprintf("Deleting workspace %q", name),
 			Run: func(log *output.Log) error {
-				if err := workspace.DevpodDelete(name, log); err != nil {
-					output.Warn(err.Error())
-					for _, line := range log.Tail() {
-						output.Detail(line)
-					}
+				if err := workspace.DevpodDelete(cmd.Context(), name, log); err != nil {
+					return err
 				}
 				if err := os.RemoveAll(dir); err != nil {
 					return &output.ProblemError{P: output.Problem{
@@ -453,19 +444,21 @@ var restartCmd = &cobra.Command{
 			}},
 		}
 
-		// Only stop if workspace is currently running.
-		workspaces, _ := workspace.List(cfg)
-		for _, ws := range workspaces {
-			if ws.Name == name && strings.EqualFold(ws.Status, "running") {
-				tasks = append([]output.Task{
-					{Title: "Stopping workspace", Run: func(log *output.Log) error {
-						return workspace.DevpodStop(name, log)
-					}},
-				}, tasks...)
-				break
-			}
+		status, err := workspace.Status(cmd.Context(), name)
+		if err != nil {
+			return err
 		}
-
+		switch strings.ToLower(status) {
+		case "running":
+			tasks = append([]output.Task{
+				{Title: "Stopping workspace", Run: func(log *output.Log) error {
+					return workspace.DevpodStop(name, log)
+				}},
+			}, tasks...)
+		case "stopped", "notfound", "notcreated":
+		default:
+			return fmt.Errorf("cannot restart workspace %s in state %q", name, status)
+		}
 		return output.Run(tasks...)
 	},
 }
@@ -483,30 +476,15 @@ var logsCmd = &cobra.Command{
 		}
 		follow, _ := cmd.Flags().GetBool("follow")
 
-		// Try journalctl inside the workspace first.
-		journalArgs := []string{"ssh", name, "--", "journalctl", "--user", "-n", "50", "--no-pager"}
-		var c *exec.Cmd
-		if follow {
-			journalArgs = append(journalArgs, "-f")
-			// Live `journalctl -f` stream: intentionally unbounded (a
-			// deadline would truncate the follow session mid-stream).
-			c = exec.Command("devpod", journalArgs...)
-		} else {
-			// One-shot journal read: bounded so a wedged ssh transport to an
-			// unresponsive workspace cannot hang the command forever.
-			jctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			c = exec.CommandContext(jctx, "devpod", journalArgs...)
+		status, err := workspace.Status(cmd.Context(), name)
+		if err != nil || !strings.EqualFold(status, "running") {
+			return workspace.DevpodLogs(name)
 		}
-		c.Stdout = os.Stdout
-		c.Stderr = os.Stderr
-		if err := c.Run(); err != nil {
-			// Fall back to devpod logs.
-			if err := workspace.DevpodLogs(name); err != nil {
-				return err
-			}
+		endpoint, err := workspace.Startup(cmd.Context(), config.Load(), name)
+		if err != nil {
+			return err
 		}
-		return nil
+		return workspace.DevpodJournal(cmd.Context(), name, endpoint, follow)
 	},
 }
 

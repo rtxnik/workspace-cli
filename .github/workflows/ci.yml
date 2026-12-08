@@ -111,6 +111,29 @@ jobs:
       - name: Plant every defect switch and require each one dies
         run: make test-mutation
 
+  isolated-egress:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - id: recipe
+        run: jq -r '"ref=" + .dotfiles_ref' internal/proxyrecipe/egress.lock >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: rtxnik/dotfiles
+          ref: ${{ steps.recipe.outputs.ref }}
+          path: _egress_recipe
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Load TPROXY kernel modules
+        run: sudo modprobe -a xt_TPROXY xt_socket
+      - name: Verify isolated proxy lifecycle on Docker Engine
+        run: bash scripts/ci/isolated-egress.sh
+
   datapath:
     runs-on: ubuntu-latest
     # Hard ceiling: every docker command in the gate is also timeout-wrapped, but

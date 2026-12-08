@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 
 	"github.com/containerd/errdefs"
@@ -82,6 +83,11 @@ func inspectStack(ctx context.Context, cli DockerClient, mode config.EgressMode,
 		for _, item := range []container.InspectResponse{plan.proxy, plan.backup} {
 			if containerID(item) != "" {
 				if ep := item.NetworkSettings.Networks[expected.name]; ep != nil && ep.NetworkID != info.ID {
+					// Docker fills endpoint IDs on first start. A never-started candidate can be discarded during rollback.
+					if item.ID == containerID(plan.proxy) && containerID(plan.backup) != "" &&
+						item.State.Status == "created" && !item.State.Running && ep.NetworkID == "" {
+						continue
+					}
 					return plan, fmt.Errorf("%s is attached to the wrong Docker network ID for %s", item.Name, expected.name)
 				}
 			}
@@ -111,7 +117,8 @@ func egressRecipe(cfg config.Config) (string, error) {
 }
 
 func StackReady(ctx context.Context, cfg config.Config, mode config.EgressMode, target string) (string, error) {
-	if _, err := egressRecipe(cfg); err != nil {
+	digest, err := egressRecipe(cfg)
+	if err != nil {
 		return "", err
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeoutWrite)
@@ -125,12 +132,16 @@ func StackReady(ctx context.Context, cfg config.Config, mode config.EgressMode, 
 	if err != nil {
 		return "", fmt.Errorf("%s proxy preflight: %w; inspect with ws proxy status --mode %s", mode, err, mode)
 	}
-	if !isHealthy(plan.proxy) {
-		return "", fmt.Errorf("%s is missing or unhealthy; run ws proxy up --mode %s and check ws proxy logs --mode %s", plan.stack.Proxy, mode, mode)
-	}
-	for i, guard := range plan.runningGuards {
-		if !isHealthy(guard) {
-			return "", fmt.Errorf("%s is missing or unhealthy; check ws proxy status --mode %s", plan.guards[i].name(), mode)
+	for i, service := range append(plan.runningGuards, plan.proxy) {
+		name := plan.stack.Proxy
+		if i < len(plan.guards) {
+			name = plan.guards[i].name()
+		}
+		if !isHealthy(service) {
+			return "", fmt.Errorf("%s is missing or unhealthy; check ws proxy status --mode %s", name, mode)
+		}
+		if service.Config.Labels[egressDigestLabel] != digest {
+			return "", fmt.Errorf("%s uses outdated proxy assets; run ws proxy rebuild --mode %s", name, mode)
 		}
 	}
 	return endpoint, nil
@@ -234,10 +245,6 @@ func ManageStack(ctx context.Context, cfg config.Config, mode config.EgressMode,
 	if version != "" && !validXrayVersion.MatchString(version) {
 		return errors.New("expected an Xray version in the form vX.Y.Z")
 	}
-	digest, err := egressRecipe(cfg)
-	if err != nil {
-		return err
-	}
 	dir := cfg.EgressDir()
 	unlock, err := lockEgress(dir)
 	if err != nil {
@@ -262,6 +269,10 @@ func ManageStack(ctx context.Context, cfg config.Config, mode config.EgressMode,
 			return stopEgress(probe, cli, previous)
 		}
 		return nil
+	}
+	digest, err := egressRecipe(cfg)
+	if err != nil {
+		return err
 	}
 	if backup != "" && action != EgressRecover {
 		return fmt.Errorf("an interrupted proxy replacement left %s-rollback; run ws proxy recover --mode %s", proxy.name(), mode)
@@ -307,8 +318,7 @@ func ManageStack(ctx context.Context, cfg config.Config, mode config.EgressMode,
 
 	guardImages := make([]string, len(plan.guards))
 	for i, guard := range plan.guards {
-		// Residential operations never replace the primary anchor guard.
-		rebuild := action == EgressRebuild && guard.stack.Mode == mode
+		rebuild, _ := guardMaintenance(action, guard.stack.Mode == mode, plan.runningGuards[i], digest)
 		if containerID(plan.runningGuards[i]) == "" || rebuild {
 			guardImages[i], err = guard.image(ctx, cli, endpoint, recipeDir, digest, "", rebuild, log)
 			if err != nil {
@@ -332,7 +342,7 @@ func ManageStack(ctx context.Context, cfg config.Config, mode config.EgressMode,
 		ids[n.name] = info.ID
 	}
 	for i, guard := range plan.guards {
-		restart := action == EgressRecover && guard.stack.Mode == mode
+		_, restart := guardMaintenance(action, guard.stack.Mode == mode, plan.runningGuards[i], digest)
 		if err := reconcileGuard(ctx, cli, guard, plan.runningGuards[i], guardImages[i], restart); err != nil {
 			return err
 		}
@@ -359,9 +369,16 @@ func egressLogs(ctx context.Context, cli DockerClient, id string) (string, error
 	return log.String(), nil
 }
 
-// StackConnected is read-only. Confirmations include other attached containers
-// because they experience the same interruption even if discovery skips them.
-func StackConnected(ctx context.Context, mode config.EgressMode) ([]string, error) {
+// Residential installations share the primary guard, even without a primary upstream.
+func guardMaintenance(action EgressAction, selected bool, prior container.InspectResponse, digest string) (rebuild, restart bool) {
+	stale := containerID(prior) != "" && prior.Config.Labels[egressDigestLabel] != digest
+	rebuild = (action == EgressRebuild && (selected || stale)) || (action == EgressRecover && !selected && stale)
+	restart = action == EgressRecover && (selected || !isHealthy(prior))
+	return rebuild, restart
+}
+
+// StackConnected counts both networks when maintenance can interrupt their shared guard.
+func StackConnected(ctx context.Context, cfg config.Config, mode config.EgressMode, action EgressAction) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeoutRead)
 	defer cancel()
 	cli, _, err := stackDaemon(ctx, "")
@@ -369,19 +386,42 @@ func StackConnected(ctx context.Context, mode config.EgressMode) ([]string, erro
 		return nil, err
 	}
 	defer func() { _ = cli.Close() }()
-	stack := mode.Stack()
-	info, err := clientNetwork(stack).inspect(ctx, cli)
-	if errdefs.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var names []string
-	for _, member := range info.Containers {
-		if member.Name != stack.Proxy && member.Name != stack.Proxy+"-rollback" {
-			names = append(names, member.Name)
+	modes := []config.EgressMode{mode}
+	if action == EgressRecover || action == EgressRebuild {
+		if mode == config.EgressPrimary {
+			modes = append(modes, config.EgressResidential)
+		} else {
+			anchor := egressComponent{config.EgressPrimary.Stack(), true}
+			prior, err := anchor.inspect(ctx, cli, anchor.name(), false)
+			if err != nil {
+				return nil, err
+			}
+			digest, err := egressRecipe(cfg)
+			if err != nil {
+				return nil, err
+			}
+			rebuild, restart := guardMaintenance(action, false, prior, digest)
+			if rebuild || restart {
+				modes = append(modes, config.EgressPrimary)
+			}
 		}
 	}
-	return names, nil
+	var names []string
+	for _, affected := range modes {
+		stack := affected.Stack()
+		info, err := clientNetwork(stack).inspect(ctx, cli)
+		if errdefs.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, member := range info.Containers {
+			if member.Name != stack.Proxy && member.Name != stack.Proxy+"-rollback" {
+				names = append(names, member.Name)
+			}
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names), nil
 }

@@ -246,16 +246,10 @@ func TestDoctorExitCode(t *testing.T) {
 // countingEngine is a proxyengine.Engine fake that counts Probe invocations so a
 // test can prove the doctor's live egress probe is computed once per run.
 type countingEngine struct {
-	buildCalls    int
 	validateCalls int
 	probeCalls    int
 	probeRes      proxyengine.ProbeResult
 	probeErr      error
-}
-
-func (e *countingEngine) BuildConfig(proxyengine.Profile) ([]byte, error) {
-	e.buildCalls++
-	return nil, nil
 }
 
 func (e *countingEngine) Validate(config.Config, string) error {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/rtxnik/workspace-cli/internal/procx"
@@ -33,24 +34,36 @@ func ProbeRepo(path string) RepoStatus {
 	}
 	rs.Exists = true
 
-	// Repo health probes parse git's stdout, so procx.Run (Output semantics)
-	// keeps stderr out of the parsed bytes; the deadline keeps a wedged git
-	// (e.g. a repo on an unresponsive filesystem) from hanging the sweep.
-	out, err := procx.Run(context.Background(), timeoutProbe, "git", "-C", path, "rev-parse", "--abbrev-ref", "HEAD")
+	// Git hooks export paths for the invoking repository, even across git -C.
+	ctx := context.Background()
+	locals, err := procx.Run(ctx, timeoutProbe, "git", "rev-parse", "--local-env-vars")
+	if err != nil {
+		rs.Error = fmt.Sprintf("git environment: %v", err)
+		return rs
+	}
+	keys := strings.Fields(string(locals))
+	env := slices.DeleteFunc(os.Environ(), func(entry string) bool {
+		key, _, _ := strings.Cut(entry, "=")
+		return slices.Contains(keys, key)
+	})
+	git := func(args ...string) ([]byte, error) {
+		return procx.RunEnv(ctx, timeoutProbe, env, "git", append([]string{"-C", path}, args...)...)
+	}
+	out, err := git("rev-parse", "--abbrev-ref", "HEAD")
 	if err != nil {
 		rs.Error = fmt.Sprintf("branch: %v", err)
 		return rs
 	}
 	rs.Branch = strings.TrimSpace(string(out))
 
-	porcelain, err := procx.Run(context.Background(), timeoutProbe, "git", "-C", path, "status", "--porcelain")
+	porcelain, err := git("status", "--porcelain")
 	if err != nil {
 		rs.Error = fmt.Sprintf("status: %v", err)
 		return rs
 	}
 	rs.Clean = len(strings.TrimSpace(string(porcelain))) == 0
 
-	revList, err := procx.Run(context.Background(), timeoutProbe, "git", "-C", path, "rev-list", "--left-right", "--count", "HEAD...@{upstream}")
+	revList, err := git("rev-list", "--left-right", "--count", "HEAD...@{upstream}")
 	if err != nil {
 		rs.NoRemote = true
 		return rs

@@ -30,18 +30,6 @@ func RegenerateProfile(cfg config.Config, name string) error {
 		return nil
 	}
 
-	// Load the active profile's routing as raw JSON so unknown sub-keys
-	// (e.g. domainMatcher, balancer strategy.settings) survive the copy.
-	activePath := filepath.Join(cfg.XrayProfilesDir, active+".json")
-	activeData, err := os.ReadFile(activePath)
-	if err != nil {
-		return fmt.Errorf("read active profile %q: %w", active, err)
-	}
-	var activeRaw map[string]json.RawMessage
-	if err := json.Unmarshal(activeData, &activeRaw); err != nil {
-		return fmt.Errorf("parse active profile %q: %w", active, err)
-	}
-
 	// Load the target's ORIGINAL bytes; regenerate owns only the routing key,
 	// so every other top-level section the operator hand-added (dns, api,
 	// policy, stats, transport, …) is preserved byte-for-byte. Squeezing the
@@ -53,23 +41,34 @@ func RegenerateProfile(cfg config.Config, name string) error {
 		return fmt.Errorf("read target profile %q: %w", name, err)
 	}
 
-	// regenerate ALWAYS owns routing: mirror the active profile's routing onto
-	// the target. When the active profile has a routing block, copy it verbatim
-	// (raw) so unknown sub-keys like domainMatcher survive; when it has none,
-	// map "routing" to nil so applyOwnedKeys DELETES the target's routing — a
-	// faithful sync. Silently preserving the target's stale routing here would
-	// violate the "refresh routing from the active profile" contract.
-	owned := map[string]json.RawMessage{"routing": nil}
-	if r, ok := activeRaw["routing"]; ok {
-		owned["routing"] = r
-	}
-	out, err := applyOwnedKeys(targetData, owned)
+	out, err := copyProfileRouting(cfg.XrayConfig, targetData)
 	if err != nil {
-		return fmt.Errorf("parse target profile %q: %w", name, err)
+		return err
 	}
 	if err := fsutil.WriteFile(targetPath, out, 0o600); err != nil {
 		return fmt.Errorf("write regenerated profile: %w", err)
 	}
 	output.Success(fmt.Sprintf("Profile %q routing refreshed from active profile %q", name, active))
 	return nil
+}
+
+// Copy the entire routing object, including fields unknown to ws. When the
+// source has no routing, remove the target's routing as well.
+func copyProfileRouting(activePath string, target []byte) ([]byte, error) {
+	data, err := os.ReadFile(activePath)
+	if err != nil {
+		return nil, fmt.Errorf("read active profile %q: %w", activePath, err)
+	}
+	var source map[string]json.RawMessage
+	if err := json.Unmarshal(data, &source); err != nil {
+		return nil, fmt.Errorf("parse active profile %q: %w", activePath, err)
+	}
+	if source == nil {
+		return nil, fmt.Errorf("active profile %q must be a JSON object", activePath)
+	}
+	out, err := applyOwnedKeys(target, map[string]json.RawMessage{"routing": source["routing"]})
+	if err != nil {
+		return nil, fmt.Errorf("parse target profile: %w", err)
+	}
+	return out, nil
 }

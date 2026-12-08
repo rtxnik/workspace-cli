@@ -18,6 +18,13 @@ import (
 
 var proxyAnnotation = map[string]string{"group": "proxy"}
 
+func noEgressArgs(cmd *cobra.Command, args []string) error {
+	if len(args) == 1 && (args[0] == "primary" || args[0] == "residential") {
+		return fmt.Errorf("select the proxy using --mode %s", args[0])
+	}
+	return cobra.NoArgs(cmd, args)
+}
+
 var proxyCmd = &cobra.Command{
 	Use:         "proxy",
 	Short:       "Proxy management commands",
@@ -26,6 +33,7 @@ var proxyCmd = &cobra.Command{
 
 var proxyUpCmd = &cobra.Command{
 	Use:   "up",
+	Args:  noEgressArgs,
 	Short: "Start the proxy container",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cmd.SilenceUsage = true
@@ -73,6 +81,7 @@ var proxyUpCmd = &cobra.Command{
 
 var proxyDownCmd = &cobra.Command{
 	Use:   "down",
+	Args:  noEgressArgs,
 	Short: "Stop the proxy container",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cmd.SilenceUsage = true
@@ -95,6 +104,7 @@ var proxyDownCmd = &cobra.Command{
 
 var proxyStatusCmd = &cobra.Command{
 	Use:   "status",
+	Args:  noEgressArgs,
 	Short: "Show proxy container status",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cmd.SilenceUsage = true
@@ -146,6 +156,7 @@ var proxyStatusCmd = &cobra.Command{
 
 var proxyCheckCmd = &cobra.Command{
 	Use:   "check",
+	Args:  noEgressArgs,
 	Short: "Verify proxy prerequisites",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cmd.SilenceUsage = true
@@ -170,6 +181,7 @@ var proxyCheckCmd = &cobra.Command{
 
 var proxyLogsCmd = &cobra.Command{
 	Use:   "logs",
+	Args:  noEgressArgs,
 	Short: "Show proxy container logs",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cmd.SilenceUsage = true
@@ -188,6 +200,7 @@ var proxyLogsCmd = &cobra.Command{
 
 var proxyRebuildCmd = &cobra.Command{
 	Use:   "rebuild",
+	Args:  noEgressArgs,
 	Short: "Rebuild proxy image from scratch",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cmd.SilenceUsage = true
@@ -238,6 +251,7 @@ var (
 
 var proxyTestCmd = &cobra.Command{
 	Use:   "test",
+	Args:  noEgressArgs,
 	Short: "Check routing, DNS and public exit from a running workspace",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cmd.SilenceUsage = true
@@ -403,6 +417,7 @@ var proxyUpdateCmd = &cobra.Command{
 
 var proxyFixRoutesCmd = &cobra.Command{
 	Use:   "fix-routes",
+	Args:  cobra.NoArgs,
 	Short: "Fix default routes in workspace containers after reboot",
 	Long:  "Restores the default route via proxy in all workspace containers on the proxy network. Useful after a system reboot when Docker restarts containers without running devcontainer lifecycle hooks.",
 	RunE: func(cmd *cobra.Command, args []string) error {
