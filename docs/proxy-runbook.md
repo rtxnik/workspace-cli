@@ -1,6 +1,8 @@
-# Proxy Operator Runbook
+# Legacy datapath reference
 
-Six-step procedure for rebuilding, upgrading, and validating the `dev-proxy` container after a code or config change. Run every step in order; stop and roll back on any failure.
+The single-bridge procedures below document the pinned CI datapath fixture.
+For installation, network changes and recovery, use the [isolated egress
+runbook](isolated-egress.md).
 
 ---
 

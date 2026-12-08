@@ -101,6 +101,7 @@ func TestProxyProfileHelpExits0(t *testing.T) {
 // this test pins — stub the pre-flight to nil so the orchestrator falls
 // through to switchToFn.
 func TestProfileUseRendersPreSwapError(t *testing.T) {
+	useLegacyProxyFixture(t)
 	origVerify := verifyProxyReadyFn
 	verifyProxyReadyFn = func(_ config.Config) error { return nil }
 	t.Cleanup(func() { verifyProxyReadyFn = origVerify })
@@ -330,6 +331,7 @@ func TestProfileRmPromptRefusals(t *testing.T) {
 }
 
 func TestProfileUseInvokesProxyRestart_HappyPath(t *testing.T) {
+	useLegacyProxyFixture(t)
 	_ = withTempCfg(t, t.TempDir())
 	s := withSeams(t)
 	var switchCalls int
@@ -359,6 +361,7 @@ func TestProfileUseInvokesProxyRestart_HappyPath(t *testing.T) {
 }
 
 func TestProfileUseSkipsProxyRestartWithFlag(t *testing.T) {
+	useLegacyProxyFixture(t)
 	_ = withTempCfg(t, t.TempDir())
 	s := withSeams(t)
 	*s.verify = func(_ config.Config) error {
@@ -396,6 +399,7 @@ func TestProfileUseSkipsProxyRestartWithFlag(t *testing.T) {
 // Companion tripwire: internal/xray.TestManualRecoveryOnFailedSwitch
 // (same contract, lower layer).
 func TestProfileUseRendersPartialFailureWithoutRollback(t *testing.T) {
+	useLegacyProxyFixture(t)
 	root := t.TempDir()
 	cfgPath := filepath.Join(root, "config.json")
 	profilesDir := filepath.Join(root, "profiles")
@@ -480,6 +484,7 @@ func TestProfileUseRendersPartialFailureWithoutRollback(t *testing.T) {
 }
 
 func TestProfileUsePreFlightRejectsWhenProxyDown(t *testing.T) {
+	useLegacyProxyFixture(t)
 	_ = withTempCfg(t, t.TempDir())
 	s := withSeams(t)
 	*s.verify = func(_ config.Config) error {
@@ -508,6 +513,7 @@ func TestProfileUsePreFlightRejectsWhenProxyDown(t *testing.T) {
 }
 
 func TestProfileUseSkipsPreFlightWhenNoReload(t *testing.T) {
+	useLegacyProxyFixture(t)
 	_ = withTempCfg(t, t.TempDir())
 	s := withSeams(t)
 	*s.verify = func(_ config.Config) error {

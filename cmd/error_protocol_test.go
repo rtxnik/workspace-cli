@@ -316,6 +316,7 @@ func TestExecuteChildProcess(t *testing.T) {
 		fmt.Fprintf(os.Stderr, "EXECUTE-CHILD-BAD-ARGS %v\n", err)
 		os.Exit(99)
 	}
+	useLegacyProxyFixture(t)
 	installExecuteStub(os.Getenv(executeStubEnv))
 	rootCmd.SetArgs(args)
 	Execute()

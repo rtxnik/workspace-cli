@@ -47,6 +47,7 @@ func TestDoctorStopsAtFirstFailure(t *testing.T) {
 // returned as if the report had been read. Docker is unreachable, so the run
 // stops at its first check.
 func TestDoctorJSONReportsAFailedWrite(t *testing.T) {
+	useLegacyProxyFixture(t)
 	t.Setenv("DOCKER_HOST", "unix:///nonexistent/ws-test/docker.sock")
 	rootCmd.SetOut(failingWriter{})
 	rootCmd.SetArgs([]string{"proxy", "doctor", "--json"})

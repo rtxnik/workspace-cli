@@ -42,7 +42,8 @@ go install github.com/rtxnik/workspace-cli@latest
 
 ```bash
 ws new myproject go          # Create workspace with Go profile
-ws new myproject --proxy     # Create with proxy networking
+ws new primary go --proxy   # Create with isolated primary egress
+ws new home go --proxy-residential # Create with isolated SOCKS5 egress
 ws list                      # List all workspaces
 ws start myproject           # Start workspace
 ws ssh myproject             # SSH into workspace
@@ -63,39 +64,25 @@ ws profile-delete myprofile              # Delete custom profile
 
 ### Proxy
 
-VLESS and Hysteria2 proxy via xray-core (pinned to v26.2.6) in a Docker container. Daily flow is profile-based — see [docs/proxy-profiles.md](docs/proxy-profiles.md) for the full guide. For rebuild, upgrade, and validation after a code change, follow the [operator runbook](docs/proxy-runbook.md).
+Protected workspaces use separate internal bridges for the primary
+VLESS/Hysteria2 tunnel and residential SOCKS5. Follow the [isolated egress
+runbook](docs/isolated-egress.md) for the version pair, private credentials,
+installation, recovery and acceptance checks.
 
 ```bash
-# Setup
-ws proxy init <uri>               # First-time: generate primary profile + symlink layout
-ws proxy check                    # Verify Docker + image + config prerequisites
-
-# Container lifecycle
-ws proxy up                       # Start container
-ws proxy down                     # Stop container
-ws proxy restart                  # Stop + start (re-reads config on disk)
-ws proxy recreate                 # Remove + create new (after image/env/network changes)
-ws proxy rebuild                  # Rebuild image + recreate
-ws proxy status                   # Show running state, health, uptime; per-workspace route protection (--json: workspaceProtection)
-ws proxy logs                     # Tail container logs
-ws proxy test                     # Prove tunnel is active (compares direct vs proxied exit IP)
-ws proxy test --json              # Machine-readable {"directIP","proxiedIP","tunneled","latencyMs","dns","dnsExitIP"} — exits 1 on a DNS leak
-ws proxy doctor                   # Ordered fail-fast diagnostic of the full proxy stack
-ws proxy doctor --json            # Machine-readable diagnostic report
-ws proxy debug on|off             # Toggle verbose xray logging
-ws proxy update [version]         # Update xray-core version
-ws proxy fix-routes               # Restore default routes in workspace containers (e.g. after reboot)
-ws proxy rebuild --allow-drift    # Rebuild even if the recipe differs from the pinned known-good recipe
-
-# Profiles (VLESS and Hysteria2 configurations)
-ws proxy profile add <name> <uri>     # Store a new profile from a VLESS or Hysteria2 URI
-ws proxy profile list                 # List all profiles (active marked)
-ws proxy profile use <name>           # Switch active profile + reload proxy (atomic)
-ws proxy profile current              # Print currently active profile name
-ws proxy profile show <name>          # Show profile (masked; --reveal to unmask)
-ws proxy profile regenerate <name>    # Copy routing rules from active into <name>
-ws proxy profile rm <name>            # Remove a profile (refuses active)
+ws proxy check --mode primary
+ws proxy up --mode primary
+ws proxy up --mode residential
+ws proxy status --mode residential
+ws proxy logs --mode residential --guard
+ws proxy update --mode residential       # Apply private profile edits
+ws proxy rebuild --mode primary          # Rebuild the pinned proxy and guard
+ws proxy recover --mode residential
 ```
+
+The [Xray profile tools](docs/proxy-profiles.md) can prepare VLESS/Hysteria2
+outbounds offline. Use the private egress profile to apply them to the
+isolated primary stack.
 
 #### Hysteria2 URI parameters
 
@@ -107,7 +94,7 @@ Key parameters:
 
 | Parameter | Notes |
 |-----------|-------|
-| `pinSHA256` | Leaf cert SHA-256 (hex-colon, bare hex, or base64) for self-signed endpoints; stored and compared as lowercase hex. `ws proxy doctor` prints the observed value (lowercase hex). `allowInsecure`/`insecure` is not supported on xray-core v26.2.6. |
+| `pinSHA256` | Leaf cert SHA-256 (hex-colon, bare hex, or base64) for self-signed endpoints; stored and compared as lowercase hex. `allowInsecure`/`insecure` is not supported on xray-core v26.2.6. |
 | `<port>,<ranges>` | Port-hopping: e.g. `443,5000-6000`. Requires `hopInterval` (default 30 s, min 5). |
 | `congestion` | `reno` \| `bbr` \| `brutal` \| `force-brutal` |
 
@@ -122,7 +109,7 @@ Key parameters:
 | Command | Without a terminal, pass |
 |---------|--------------------------|
 | `ws delete`, `ws profile-delete`, `ws proxy profile rm` | `--force` |
-| `ws proxy down`, `rebuild`, `restart`, `recreate`, `update`, `debug` (they ask only while workspaces are connected) | `--force` |
+| `ws proxy down`, `rebuild`, `restart`, `recreate`, `update`, `recover` (they ask only while workspaces are connected) | `--force` |
 | `ws vault ingest --dedup-force` | `--yes` |
 | `ws vault doctor --kill-orphans` or `--clear-stale-locks` (it refuses before running any check) | `--yes` |
 | `ws ssh`, `ws code` | a workspace name |
@@ -142,8 +129,8 @@ Environment variables (with defaults):
 | `SHARED_DIR` | `~/.config/workspaces/shared` | Shared scripts |
 | `XRAY_CONFIG` | `~/.config/xray/config.json` | Active-profile symlink target |
 | `XRAY_PROFILES_DIR` | `~/.config/xray/profiles` | Profile storage directory |
-| `WS_PROXY_CONTAINER` | `dev-proxy` | Proxy container name |
-| `WS_PROXY_IMAGE` | `devpod-proxy` | Proxy Docker image name |
+| `WS_EGRESS_DIR` | `~/.config/ws/egress` | Private isolated proxy profiles and snapshots |
+| `WS_DOCKER_DESKTOP_SSH_AGENT` | `0` | Set to `1` to request the stable Desktop socket on macOS |
 
 ## Build
 

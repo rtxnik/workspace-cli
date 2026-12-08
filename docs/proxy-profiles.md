@@ -1,5 +1,10 @@
 # Proxy profiles
 
+These tools prepare named Xray configs. The isolated primary proxy loads the
+outbound and pins from its [private egress profile](isolated-egress.md#private-upstream-profiles).
+Runtime reload examples in this reference apply to the legacy datapath fixture.
+
+
 Manage multiple xray VLESS and Hysteria2 configurations as named profiles and switch between them with one command. Each profile lives in `~/.config/xray/profiles/<name>.json`; the active one is selected via a symlink at `~/.config/xray/config.json`.
 
 ## TL;DR

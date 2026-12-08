@@ -312,6 +312,7 @@ func TestSelectOnAPty(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			fx := ptyFixture(t)
+			ordinaryWorkspace("api")(t, fx)
 			r := startPtyChild(t, fx, "xterm-256color", "ssh")
 			r.waitFor("Select workspace", 1)
 			c.act(r)

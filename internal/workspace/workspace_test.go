@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,7 +32,7 @@ func TestCreateRemovesWhatItCreated(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := Create(cfg, "api", "go", false)
+	err := Create(context.Background(), cfg, "api", "go", config.EgressNone)
 	if err == nil || !strings.HasPrefix(err.Error(), "copy Dockerfile: ") || !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("Create returned %v; want the failed copy's error, unchanged", err)
 	}
@@ -46,7 +47,7 @@ func TestCreateRemovesWhatItCreated(t *testing.T) {
 	if err := os.WriteFile(kept, []byte("mine\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := Create(cfg, "web", "go", false); err == nil {
+	if err := Create(context.Background(), cfg, "web", "go", config.EgressNone); err == nil {
 		t.Fatal("Create succeeded without a Dockerfile")
 	}
 	if _, statErr := os.Stat(kept); statErr != nil {
@@ -56,7 +57,7 @@ func TestCreateRemovesWhatItCreated(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(cfg.ProfilesDir, "go", "Dockerfile"), []byte("FROM scratch\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := Create(cfg, "api", "go", false); err != nil {
+	if err := Create(context.Background(), cfg, "api", "go", config.EgressNone); err != nil {
 		t.Fatalf("Create after the failure: %v", err)
 	}
 	if _, statErr := os.Stat(filepath.Join(cfg.WorkspacesDir, "api", ".devcontainer", "Dockerfile")); statErr != nil {
@@ -91,7 +92,7 @@ func TestCreateRefusesADirectoryItDidNotMake(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := Create(cfg, "api", "go", false)
+	err := Create(context.Background(), cfg, "api", "go", config.EgressNone)
 	if err == nil || !errors.Is(err, os.ErrExist) {
 		t.Fatalf("Create into a directory it did not make returned %v; want an error that is os.ErrExist", err)
 	}
@@ -210,8 +211,8 @@ func TestParseDevpodStatus(t *testing.T) {
 
 // TestPatchProxyNetworkAtomicRewrite pins patchProxyNetwork's observable
 // contract: devcontainer.json is rewritten in place as valid JSON with the
-// network runArgs and proxy-route postStartCommand added, the existing
-// postStartCommand is preserved under "setup", no temp file is left behind,
+// isolated runArgs and readiness added, the original postStartCommand is
+// preserved, no temp file is left behind,
 // and the file stays a regular 0644 file.
 func TestPatchProxyNetworkAtomicRewrite(t *testing.T) {
 	dir := t.TempDir()
@@ -222,8 +223,15 @@ func TestPatchProxyNetworkAtomicRewrite(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 
-	if err := patchProxyNetwork(dcPath, "proxy-net", "10.0.0.2"); err != nil {
-		t.Fatalf("patchProxyNetwork: %v", err)
+	configured, err := readDevcontainer(dcPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := patchDevcontainer(configured, config.EgressPrimary, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeDevcontainer(dcPath, configured); err != nil {
+		t.Fatal(err)
 	}
 
 	info, err := os.Lstat(dcPath)
@@ -247,15 +255,11 @@ func TestPatchProxyNetworkAtomicRewrite(t *testing.T) {
 	}
 	runArgs, _ := dc["runArgs"].([]any)
 	joined := fmt.Sprintf("%v", runArgs)
-	if !strings.Contains(joined, "--network=proxy-net") || !strings.Contains(joined, "--cap-add=NET_ADMIN") {
+	if !strings.Contains(joined, "--network=ws-proxy") || !strings.Contains(joined, "--cap-add=NET_ADMIN") {
 		t.Errorf("runArgs missing network patch: %v", runArgs)
 	}
-	post, _ := dc["postStartCommand"].(map[string]any)
-	if post == nil || post["proxy-route"] == nil {
-		t.Fatalf("postStartCommand missing proxy-route: %v", dc["postStartCommand"])
-	}
-	if post["setup"] != "echo hi" {
-		t.Errorf("existing postStartCommand not preserved under setup: %v", post)
+	if dc["postStartCommand"] != "echo hi" || dc["postCreateCommand"] != "bash .devcontainer/network-ready.sh primary" {
+		t.Fatalf("unexpected lifecycle commands: %v", dc)
 	}
 
 	entries, _ := os.ReadDir(dir)

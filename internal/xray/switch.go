@@ -1,6 +1,7 @@
 package xray
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -171,4 +172,24 @@ func SwitchToSymlinkOnly(cfg config.Config, name string) error {
 	}
 	relativeTarget := filepath.Join("profiles", name+".json")
 	return fsutil.AtomicSymlink(relativeTarget, cfg.XrayConfig)
+}
+
+// SelectOfflineProfile changes the profile symlink without contacting Docker.
+func SelectOfflineProfile(cfg config.Config, name string) error {
+	if err := ValidateProfileName(name); err != nil {
+		return err
+	}
+	path := filepath.Join(cfg.XrayProfilesDir, name+".json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read offline Xray profile %q: %w", name, err)
+	}
+	if !json.Valid(data) {
+		return fmt.Errorf("offline Xray profile %q contains invalid JSON", name)
+	}
+	relative, err := filepath.Rel(filepath.Dir(cfg.XrayConfig), path)
+	if err != nil {
+		return err
+	}
+	return fsutil.AtomicSymlink(relative, cfg.XrayConfig)
 }

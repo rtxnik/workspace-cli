@@ -13,6 +13,7 @@ import (
 )
 
 func TestProxyRestartHappyPath(t *testing.T) {
+	useLegacyProxyFixture(t)
 	orig := proxyRestartCmdFn
 	t.Cleanup(func() { proxyRestartCmdFn = orig })
 	origConn := proxyConnectedContainersFn
@@ -47,6 +48,7 @@ func TestProxyRestartHappyPath(t *testing.T) {
 }
 
 func TestProxyRestartFailure(t *testing.T) {
+	useLegacyProxyFixture(t)
 	orig := proxyRestartCmdFn
 	t.Cleanup(func() { proxyRestartCmdFn = orig })
 	origConn := proxyConnectedContainersFn
@@ -86,6 +88,7 @@ func TestProxyRestartFailure(t *testing.T) {
 }
 
 func TestProxyRestartWarnGate_DeclineAborts(t *testing.T) {
+	useLegacyProxyFixture(t)
 	// Connected workspaces present + operator declines -> restart exits
 	// cleanly (nil error, not errAborted) and must NOT touch the container.
 	origConn := proxyConnectedContainersFn
@@ -140,6 +143,7 @@ func TestProxyRestartWarnGate_DeclineAborts(t *testing.T) {
 // is returned as it is, for the root to die of its signal, with nothing
 // printed either.
 func TestProxyRestartWarnGate_PromptRefusals(t *testing.T) {
+	useLegacyProxyFixture(t)
 	origConn := proxyConnectedContainersFn
 	origConfirm := warnConfirmFn
 	origRestart := proxyRestartCmdFn

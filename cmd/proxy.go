@@ -30,6 +30,12 @@ var proxyUpCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cmd.SilenceUsage = true
 		cfg := config.Load()
+		if !legacyDatapathFixture(cmd, cfg) {
+			if err := egressMutation(cmd, cfg, docker.EgressUp, ""); err != nil {
+				return egressUpProblem(cmd, err)
+			}
+			return nil
+		}
 		noWait, _ := cmd.Flags().GetBool("no-wait")
 
 		tasks := []output.Task{
@@ -71,6 +77,9 @@ var proxyDownCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cmd.SilenceUsage = true
 		cfg := config.Load()
+		if !legacyDatapathFixture(cmd, cfg) {
+			return egressMutation(cmd, cfg, docker.EgressDown, "")
+		}
 		force, _ := cmd.Flags().GetBool("force")
 		if !force {
 			if proceed, err := confirmProxyMutation(cmd, cfg); !proceed {
@@ -90,6 +99,9 @@ var proxyStatusCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cmd.SilenceUsage = true
 		cfg := config.Load()
+		if !legacyDatapathFixture(cmd, cfg) {
+			return egressStatus(cmd)
+		}
 		st, err := docker.ProxyStatus(cfg)
 		if err != nil {
 			return err
@@ -138,6 +150,9 @@ var proxyCheckCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cmd.SilenceUsage = true
 		cfg := config.Load()
+		if !legacyDatapathFixture(cmd, cfg) {
+			return egressCheck(cmd, cfg, false)
+		}
 		report := proxyCheckReport(docker.ProxyCheck(cfg))
 		if _, err := fmt.Fprintln(cmd.OutOrStdout(), report.Render(output.Out())); err != nil {
 			return err
@@ -159,6 +174,9 @@ var proxyLogsCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cmd.SilenceUsage = true
 		cfg := config.Load()
+		if !legacyDatapathFixture(cmd, cfg) {
+			return egressLogs(cmd)
+		}
 		logs, err := docker.ProxyLogs(cfg, 50)
 		if err != nil {
 			return err
@@ -174,6 +192,9 @@ var proxyRebuildCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cmd.SilenceUsage = true
 		cfg := config.Load()
+		if !legacyDatapathFixture(cmd, cfg) {
+			return egressMutation(cmd, cfg, docker.EgressRebuild, "")
+		}
 		force, _ := cmd.Flags().GetBool("force")
 		if !force {
 			if proceed, err := confirmProxyMutation(cmd, cfg); !proceed {
@@ -217,10 +238,13 @@ var (
 
 var proxyTestCmd = &cobra.Command{
 	Use:   "test",
-	Short: "Prove tunnel is active by comparing direct vs proxied exit IP",
+	Short: "Check routing, DNS and public exit from a running workspace",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cmd.SilenceUsage = true
 		cfg := config.Load()
+		if !legacyDatapathFixture(cmd, cfg) {
+			return egressTest(cmd, cfg)
+		}
 		// --json is read first: its consumers parse stdout and may merge
 		// stderr into it, so it writes no progress line.
 		jsonFlag, _ := cmd.Flags().GetBool("json")
@@ -293,6 +317,10 @@ var proxyDebugCmd = &cobra.Command{
 			return errors.New("usage: ws proxy debug <on|off>")
 		}
 
+		if !legacyDatapathFixture(cmd, cfg) {
+			return errors.New("isolated proxy logs omit Xray configuration and upstream credentials; use ws proxy logs")
+		}
+
 		force, _ := cmd.Flags().GetBool("force")
 		if !force {
 			if proceed, err := confirmProxyMutation(cmd, cfg); !proceed {
@@ -325,11 +353,12 @@ var proxyUpdateCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cmd.SilenceUsage = true
 		cfg := config.Load()
-		force, _ := cmd.Flags().GetBool("force")
-		if !force {
-			if proceed, err := confirmProxyMutation(cmd, cfg); !proceed {
-				return err
+		if !legacyDatapathFixture(cmd, cfg) {
+			version := ""
+			if len(args) != 0 {
+				version = args[0]
 			}
+			return egressMutation(cmd, cfg, docker.EgressUpdate, version)
 		}
 
 		version := ""
@@ -343,6 +372,13 @@ var proxyUpdateCmd = &cobra.Command{
 			}
 			version = v
 			output.Detail(fmt.Sprintf("Latest: %s", version))
+		}
+
+		force, _ := cmd.Flags().GetBool("force")
+		if !force {
+			if proceed, err := confirmProxyMutation(cmd, cfg); !proceed {
+				return err
+			}
 		}
 
 		if err := output.Run(output.Task{
@@ -372,6 +408,9 @@ var proxyFixRoutesCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cmd.SilenceUsage = true
 		cfg := config.Load()
+		if !legacyDatapathFixture(cmd, cfg) {
+			return fmt.Errorf("the guard owns protected workspace routes; use ws proxy recover --mode %s", cmd.Flag("mode").Value.String())
+		}
 		st, err := docker.ProxyStatus(cfg)
 		if err != nil || !st.Running {
 			return errors.New("Proxy is not running. Start it first: ws proxy up") //nolint:staticcheck // ST1005: operator-facing text, printed verbatim by the root
@@ -514,6 +553,11 @@ func confirmProxyMutation(cmd *cobra.Command, cfg config.Config) (proceed bool, 
 }
 
 func init() {
+	proxyCmd.PersistentFlags().String("mode", "primary", "Isolated proxy stack (primary or residential)")
+	proxyLogsCmd.Flags().Bool("guard", false, "Show the selected guard's logs")
+	proxyTestCmd.Flags().String("workspace", "", "DevPod label or Docker container name to probe")
+	proxyRecoverCmd.Flags().BoolP("force", "f", false, "Skip confirmation for connected workspaces")
+	proxyCmd.AddCommand(proxyRecoverCmd)
 	proxyUpCmd.Flags().Bool("no-wait", false, "Skip health check wait after starting")
 	proxyDownCmd.Flags().BoolP("force", "f", false, "Skip confirmation for connected workspaces")
 	proxyRebuildCmd.Flags().BoolP("force", "f", false, "Skip confirmation for connected workspaces")

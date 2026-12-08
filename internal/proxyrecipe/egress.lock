@@ -1,0 +1,14 @@
+{
+  "datapath_mode": "isolated-v1",
+  "dotfiles_ref": "952c7bdf11351c18469984f9eebe2514e44a5cdf",
+  "files": {
+    "Dockerfile": "61c2e440d3fa5b0c001fa9001473e8beaa7660735734f22a0adfb8b4f2b99cd4",
+    "Dockerfile.dockerignore": "5b8a1b169a7004e80a5fd1746858f80b97c0f156c330afcaeb661d758c5e477a",
+    "entrypoint.sh": "7d5d9425325d84d8424eea192271c4f1539376d69a165106f7524109e0c88bed",
+    "guard.sh": "e2204cfeb36fc7b2bb10eb412af0f981e95913ec29f384bd2c8c8384cfbc1c75",
+    "guard-runtime.sh": "0406974523ad7e30bc5aba18ed2a7187fcb719d7b81966754d6684c74c58ea14",
+    "proxy-runtime.sh": "ba9cb1c9ebdd7d2bbb504ce4758b33f5b4589a4cb193ddf97ece243f587de917",
+    "residential-entrypoint.sh": "d55c37490f0288d80a2dcb77104b746df5d1112296ea51a4fd7dcbb47571a024",
+    "residential-guard.sh": "d953b70aa70436719e8c1b089c9dace78d930a18f0078d1d25c6fbe9ccd468d7"
+  }
+}

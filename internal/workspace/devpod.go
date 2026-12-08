@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/rtxnik/workspace-cli/internal/output"
@@ -26,8 +28,15 @@ var devpodBin = "devpod"
 // legitimately take minutes -- run unbounded. The child writes to log, a step
 // runner task's log, or to the terminal when log is nil; so do DevpodStop's
 // and DevpodDelete's.
-func DevpodUp(source string, log *output.Log) error {
-	return devpodExec(0, log, "up", source)
+func DevpodUp(source, endpoint string, log *output.Log) error {
+	return devpodExec(0, log, localDockerArgs([]string{"up", source}, endpoint)...)
+}
+
+func localDockerArgs(args []string, endpoint string) []string {
+	if endpoint != "" {
+		return append(args, "--provider", "docker", "--provider-option", "DOCKER_HOST="+endpoint)
+	}
+	return args
 }
 
 // DevpodStop stops a running workspace.
@@ -43,8 +52,15 @@ func DevpodDelete(name string, log *output.Log) error {
 // DevpodSSH opens an SSH session to a workspace.
 // It connects stdin/stdout/stderr for interactive use. Interactive session --
 // intentionally unbounded (a deadline would kill a live SSH session).
-func DevpodSSH(name string) error {
-	cmd := exec.Command("devpod", "ssh", name)
+func DevpodSSH(name, endpoint string) error {
+	args := []string{"ssh", name}
+	if endpoint != "" {
+		args = append(args, "--provider", "docker")
+	}
+	cmd := exec.Command(devpodBin, args...)
+	if endpoint != "" {
+		cmd.Env = append(dockerProviderEnv(), "DOCKER_HOST="+endpoint)
+	}
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
@@ -52,13 +68,19 @@ func DevpodSSH(name string) error {
 }
 
 // DevpodCode opens a workspace in VS Code. Provisions + streams -- run unbounded.
-func DevpodCode(name string) error {
-	return devpodExec(0, nil, "up", name, "--ide", "vscode")
+func DevpodCode(name, endpoint string) error {
+	return devpodExec(0, nil, localDockerArgs([]string{"up", name, "--ide", "vscode"}, endpoint)...)
 }
 
 // DevpodLogs shows workspace logs from devpod. Streaming output -- run unbounded.
 func DevpodLogs(name string) error {
 	return devpodExec(0, nil, "logs", name)
+}
+
+func dockerProviderEnv() []string {
+	return slices.DeleteFunc(os.Environ(), func(value string) bool {
+		return strings.HasPrefix(value, "DOCKER_CONTEXT=") || strings.HasPrefix(value, "DOCKER_HOST=")
+	})
 }
 
 // devpodExec runs `devpod <args...>`, its stdout and stderr both wired to log's
@@ -73,6 +95,9 @@ func devpodExec(timeout time.Duration, log *output.Log, args ...string) error {
 		cmd = exec.CommandContext(ctx, devpodBin, args...)
 	} else {
 		cmd = exec.Command(devpodBin, args...)
+	}
+	if slices.Contains(args, "--provider-option") {
+		cmd.Env = dockerProviderEnv()
 	}
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr

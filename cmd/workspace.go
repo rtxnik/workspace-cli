@@ -52,8 +52,15 @@ var newCmd = &cobra.Command{
 		}
 
 		withProxy, _ := cmd.Flags().GetBool("proxy")
-
-		if err := workspace.Create(cfg, name, profile, withProxy); err != nil {
+		residential, _ := cmd.Flags().GetBool("proxy-residential")
+		mode := config.EgressNone
+		if withProxy {
+			mode = config.EgressPrimary
+		}
+		if residential {
+			mode = config.EgressResidential
+		}
+		if err := workspace.Create(cmd.Context(), cfg, name, profile, mode); err != nil {
 			return err
 		}
 		output.Success(fmt.Sprintf("Workspace %q created with profile %q", name, profile))
@@ -238,6 +245,10 @@ var startCmd = &cobra.Command{
 		if err := requireWorkspace(cfg, name); err != nil {
 			return err
 		}
+		endpoint, err := workspace.Startup(cmd.Context(), cfg, name)
+		if err != nil {
+			return err
+		}
 		source := filepath.Join(cfg.WorkspacesDir, name)
 		return output.Run(
 			output.Task{Title: "Checking workspace", Run: func(*output.Log) error {
@@ -247,7 +258,7 @@ var startCmd = &cobra.Command{
 				return nil
 			}},
 			output.Task{Title: "Starting container", Run: func(log *output.Log) error {
-				return workspace.DevpodUp(source, log)
+				return workspace.DevpodUp(source, endpoint, log)
 			}},
 		)
 	},
@@ -362,12 +373,16 @@ var sshCmd = &cobra.Command{
 		if err := workspace.ValidateName(name); err != nil {
 			return err
 		}
+		endpoint, err := workspace.Startup(cmd.Context(), config.Load(), name)
+		if err != nil {
+			return err
+		}
 		// Rename tmux window if inside tmux. Bounded: a wedged tmux server
 		// must not stall the ssh command (best-effort, error ignored).
 		if tmux := os.Getenv("TMUX"); tmux != "" {
 			_, _ = procx.Run(context.Background(), 5*time.Second, "tmux", "rename-window", name)
 		}
-		if err := workspace.DevpodSSH(name); err != nil {
+		if err := workspace.DevpodSSH(name, endpoint); err != nil {
 			return err
 		}
 		return nil
@@ -394,8 +409,17 @@ var codeCmd = &cobra.Command{
 		if err := workspace.ValidateName(name); err != nil {
 			return err
 		}
+		cfg := config.Load()
+		endpoint, err := workspace.Startup(cmd.Context(), cfg, name)
+		if err != nil {
+			return err
+		}
 		output.Info(fmt.Sprintf("Opening workspace %q in VS Code...", name))
-		if err := workspace.DevpodCode(name); err != nil {
+		source := name
+		if endpoint != "" {
+			source = filepath.Join(cfg.WorkspacesDir, name)
+		}
+		if err := workspace.DevpodCode(source, endpoint); err != nil {
 			return err
 		}
 		return nil
@@ -417,11 +441,15 @@ var restartCmd = &cobra.Command{
 		if err := requireWorkspace(cfg, name); err != nil {
 			return err
 		}
+		endpoint, err := workspace.Startup(cmd.Context(), cfg, name)
+		if err != nil {
+			return err
+		}
 		source := filepath.Join(cfg.WorkspacesDir, name)
 
 		tasks := []output.Task{
 			{Title: "Starting container", Run: func(log *output.Log) error {
-				return workspace.DevpodUp(source, log)
+				return workspace.DevpodUp(source, endpoint, log)
 			}},
 		}
 
@@ -528,7 +556,9 @@ func workspaceOptions(s *output.Stream, workspaces []workspace.Info) []output.Se
 }
 
 func init() {
-	newCmd.Flags().Bool("proxy", false, "Enable proxy networking")
+	newCmd.Flags().Bool("proxy", false, "Enable isolated primary proxy networking")
+	newCmd.Flags().Bool("proxy-residential", false, "Enable isolated residential proxy networking")
+	newCmd.MarkFlagsMutuallyExclusive("proxy", "proxy-residential")
 	deleteCmd.Flags().BoolP("force", "f", false, "Skip delete confirmation")
 	logsCmd.Flags().BoolP("follow", "f", false, "Follow log output")
 	rootCmd.AddCommand(newCmd)

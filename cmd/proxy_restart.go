@@ -26,6 +26,9 @@ swapped the symlink but the auto-reload failed. For container-level changes
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cmd.SilenceUsage = true
 		cfg := config.Load()
+		if !legacyDatapathFixture(cmd, cfg) {
+			return egressMutation(cmd, cfg, docker.EgressRestart, "")
+		}
 		force, _ := cmd.Flags().GetBool("force")
 		if !force {
 			if proceed, err := confirmProxyMutation(cmd, cfg); !proceed {

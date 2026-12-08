@@ -98,14 +98,14 @@ func doctorExitCode(res Result) int {
 var proxyDoctorCmd = &cobra.Command{
 	Use:         "doctor",
 	Annotations: proxyAnnotation,
-	Short:       "Run an ordered, fail-fast proxy diagnostic with remediation hints",
-	Long: "Runs a turnkey, ordered diagnostic of the proxy stack (docker → image → " +
-		"config validity → container health → network → routing → live egress → " +
-		"protocol sanity). Stops at the first hard failure with a remediation hint " +
-		"and a non-zero exit code. Use --json for a machine-readable report.",
+	Short:       "Check the proxy network contract and service health",
+	Long:        "Checks the pinned assets, selected Docker daemon, compatible isolated networks, proxy and required guards. Use 'ws proxy test' for a live check from a running workspace and --json for machine-readable status.",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cmd.SilenceUsage = true
 		cfg := config.Load()
+		if !legacyDatapathFixture(cmd, cfg) {
+			return egressCheck(cmd, cfg, true)
+		}
 		jsonFlag, _ := cmd.Flags().GetBool("json")
 
 		checks := proxyDoctorChecks(cfg, proxyengine.Default())

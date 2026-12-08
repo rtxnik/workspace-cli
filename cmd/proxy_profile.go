@@ -215,13 +215,23 @@ Use --no-reload to perform only the symlink swap (advanced — operator must run
 		// xray's own internal bind-mount check inside SwitchToSymlinkOnly
 		// still defends against legacy single-file bind.
 		if noReload {
-			if err := switchToSymlinkOnlyFn(cfg, args[0]); err != nil {
-				return err
+			if legacyDatapathFixture(cmd, cfg) {
+				if err := switchToSymlinkOnlyFn(cfg, args[0]); err != nil {
+					return err
+				}
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(),
+					"Switched to profile %q (proxy NOT reloaded — run 'ws proxy restart' to apply)\n", args[0])
+			} else {
+				if err := xray.SelectOfflineProfile(cfg, args[0]); err != nil {
+					return err
+				}
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Switched to profile %q (offline Xray config only)\n", args[0])
 			}
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(),
-				"Switched to profile %q (proxy NOT reloaded — run 'ws proxy restart' to apply)\n",
-				args[0])
 			return nil
+		}
+
+		if !legacyDatapathFixture(cmd, cfg) {
+			return fmt.Errorf("use --no-reload to select an offline Xray profile; put its outbound and pins in the private primary egress profile, then run ws proxy update")
 		}
 
 		// Pre-flight (D-10 validation-before-mutation). If proxy is not

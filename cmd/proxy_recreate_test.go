@@ -40,6 +40,7 @@ func captureStderr(t *testing.T, fn func()) string {
 }
 
 func TestProxyRecreateHappyPath(t *testing.T) {
+	useLegacyProxyFixture(t)
 	orig := proxyRecreateCmdFn
 	t.Cleanup(func() { proxyRecreateCmdFn = orig })
 	origConn := proxyConnectedContainersFn
@@ -74,6 +75,7 @@ func TestProxyRecreateHappyPath(t *testing.T) {
 }
 
 func TestProxyRecreateFailure(t *testing.T) {
+	useLegacyProxyFixture(t)
 	orig := proxyRecreateCmdFn
 	t.Cleanup(func() { proxyRecreateCmdFn = orig })
 	origConn := proxyConnectedContainersFn
@@ -131,6 +133,7 @@ func TestProxyRecreateRegistered(t *testing.T) {
 }
 
 func TestProxyRecreateWarnGate_DeclineAborts(t *testing.T) {
+	useLegacyProxyFixture(t)
 	// Connected workspaces present + operator declines -> recreate exits
 	// cleanly (nil error, not errAborted) and must NOT touch the container.
 	origConn := proxyConnectedContainersFn
@@ -184,6 +187,7 @@ func TestProxyRecreateWarnGate_DeclineAborts(t *testing.T) {
 // --force, with nothing printed and the proxy left alone; a cancelled prompt
 // is returned as it is, with nothing printed either.
 func TestProxyRecreateWarnGate_PromptRefusals(t *testing.T) {
+	useLegacyProxyFixture(t)
 	origConn := proxyConnectedContainersFn
 	origConfirm := warnConfirmFn
 	origRecreate := proxyRecreateCmdFn
@@ -235,6 +239,7 @@ func TestProxyRecreateWarnGate_PromptRefusals(t *testing.T) {
 }
 
 func TestProxyRecreateWarnGate_ForceSkipsPrompt(t *testing.T) {
+	useLegacyProxyFixture(t)
 	// --force proceeds even with connected workspaces, without prompting.
 	origConn := proxyConnectedContainersFn
 	origConfirm := warnConfirmFn
@@ -277,6 +282,7 @@ func TestProxyRecreateWarnGate_ForceSkipsPrompt(t *testing.T) {
 }
 
 func TestProxyRecreateWarnGate_EnumErrorFailsClosed(t *testing.T) {
+	useLegacyProxyFixture(t)
 	// A genuine enumeration failure must fail closed: recreate aborts with the
 	// error and does NOT silently proceed, nor report a user abort.
 	origConn := proxyConnectedContainersFn
