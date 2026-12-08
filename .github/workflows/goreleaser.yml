@@ -36,11 +36,18 @@ jobs:
           printf '%s' "$MINISIGN_SECRET_KEY" > "$key_file"
           chmod 600 "$key_file"
           echo "MINISIGN_SECRET_KEY_FILE=$key_file" >> "$GITHUB_ENV"
+      # The release's whole text is the tag's CHANGELOG section, which the release train's job
+      # compares (.github/release.conf: publisher=workflow). Outside the checkout: goreleaser
+      # refuses a dirty tree.
+      - name: Release notes from CHANGELOG.md
+        env:
+          TAG: ${{ github.ref_name }}
+        run: scripts/notes.sh section "${TAG#v}" > "$RUNNER_TEMP/release-notes.md"
       - uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94  # v7.2.3
         with:
           distribution: goreleaser
           version: "~> v2"
-          args: release --clean
+          args: release --clean --release-notes ${{ runner.temp }}/release-notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}

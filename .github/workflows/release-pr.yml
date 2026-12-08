@@ -1,0 +1,45 @@
+# After each green push to main, start the release job on stable (ADR 0022 of ai-agents-infra): it
+# brings the release pull request and its check in step with main. Only stable's code writes them;
+# this workflow, on main, has no key and only starts that job.
+name: release PR
+
+on:
+  # Safe as used here: only a push run of gates on main starts it, and it checks out and runs no
+  # code of that run; it only starts the job on stable.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [gates]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  start:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # At the job, not the workflow: this repository's workflow-security check (R1) keeps every
+    # write scope there.
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Start the release job on stable
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # Until stable has the train (release-setup.sh of ai-agents-infra), there is no job to
+          # start. Any other failure to read stable fails this job, so that it shows and can run
+          # again.
+          if ! out="$(gh api "repos/$GH_REPO/contents/.github/workflows/release.yml?ref=stable" --silent 2>&1)"; then
+            if [[ "$out" == *"(HTTP 404)"* ]]; then
+              echo "::notice::stable has no .github/workflows/release.yml yet: nothing to start"
+              exit 0
+            fi
+            printf '%s\n' "$out" >&2
+            echo "::error::could not read stable, so the release job did not start: run this workflow again"
+            exit 1
+          fi
+          gh workflow run release.yml --ref stable

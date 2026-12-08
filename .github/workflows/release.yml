@@ -1,0 +1,137 @@
+# The release train (ADR 0022 and ADR 0031 of ai-agents-infra), from stable's own workflow: the
+# owner's merge of the release pull request into stable is a release. Each run also brings the
+# release pull request and its check `release` in step with main; .github/workflows/release-pr.yml
+# starts a run after each green push to main. Only the job publish, on stable, reaches the
+# environment `release` and its key (release-setup.sh of ai-agents-infra), and there the key runs
+# the scripts of the newest release tag, which passed the gates of their own release, not the
+# candidate's (ADR 0022, revision of H1).
+name: release
+
+on:
+  push:
+    branches: [stable]
+  workflow_dispatch:
+    inputs:
+      scripts:
+        description: "The release scripts the key runs: tag, the newest release tag's; candidate, stable's own (the owner alone, after green gates)"
+        type: choice
+        options: [tag, candidate]
+        default: tag
+
+permissions:
+  contents: read
+
+# One run at a time and none cancelled; a newer waiting run replaces an older waiting one. A run
+# publishes only the commit it started for, while that is stable's newest, and every new run starts
+# for stable's newest. So only a re-run of an older run can push a release's own run out; the next
+# run then publishes the release (the next push to main starts one, or Run workflow on stable).
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  state:
+    # The branch's creation (release-setup.sh of ai-agents-infra) is no release, and the key may not
+    # be there yet.
+    if: ${{ !(github.event_name == 'push' && github.event.created) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # No environment and no key: the candidate's own scripts decide only whether its gates run.
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      publish: ${{ steps.state.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: state
+        name: Is this commit a release to test?
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release.sh ci state
+
+  # The release passes the gates again, here: a check on the pull request could have been reported
+  # by a workflow an agent wrote. They run as the merge has them (`uses:` takes no expression): a
+  # change to them, or to the scripts they run, is among the brakes the owner reads before merging.
+  # A run with scripts: candidate runs them too, release or not, since those scripts take the key
+  # only after green gates: so the owner's run also writes a train's first release pull request.
+  gates:
+    needs: state
+    if: needs.state.outputs.publish == 'true' || inputs.scripts == 'candidate'
+    # gates.yml asks for both; a called workflow gets no more than its caller grants.
+    permissions:
+      contents: read
+      pull-requests: read
+    # zizmor 1.32 asks for GitHub's newer form $/...; ./ is the form this job runs with.
+    uses: ./.github/workflows/gates.yml # zizmor: ignore[self-repository]
+
+  # Each run that state finished: the release after green gates; then, also after a failed step,
+  # what a run left undone, and the release pull request, which follows main again, so a fix
+  # reaches stable through the next release.
+  publish:
+    needs: [state, gates]
+    if: ${{ always() && needs.state.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The key runs the scripts of the newest release tag on stable's tree; stable's own scripts
+      # only when the owner asks for them in Run workflow, after green gates. Either from a worktree
+      # of its own: the release checks main out in the workspace to merge stable into it, and the
+      # last step must still run the scripts picked here.
+      - id: scripts
+        name: The release scripts the key runs
+        env:
+          CHOICE: ${{ inputs.scripts || 'tag' }}
+          EVENT: ${{ github.event_name }}
+          ACTOR: ${{ github.actor }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+          OWNER: ${{ github.repository_owner }}
+          GATES: ${{ needs.gates.result }}
+        run: |
+          if [[ "$CHOICE" == candidate ]]; then
+            if [[ "$EVENT" != workflow_dispatch || "$ACTOR" != "$OWNER" || "$TRIGGERING_ACTOR" != "$OWNER" ]]; then
+              echo "::error::scripts: candidate is the owner's alone, in Run workflow"; exit 1
+            fi
+            if [[ "$GATES" != success ]]; then
+              echo "::error::scripts: candidate runs only after green gates, and the gates here are $GATES"; exit 1
+            fi
+            ref=HEAD what="stable's own scripts, as the owner asked"
+          else
+            ref="$(git tag --list 'v[0-9]*' --merged HEAD --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+            if [[ -z "$ref" ]]; then
+              echo "::error::no release tag on stable to take the scripts from: the owner runs this workflow with scripts: candidate"; exit 1
+            fi
+            if ! git cat-file -e "$ref:scripts/release.sh" 2>/dev/null; then
+              echo "::error::$ref has no release scripts, a tag from before the train: the owner runs this workflow with scripts: candidate"; exit 1
+            fi
+            what="the scripts of $ref"
+          fi
+          git worktree add --quiet --detach "$RUNNER_TEMP/release-scripts" "$ref"
+          echo "dir=$RUNNER_TEMP/release-scripts" >> "$GITHUB_OUTPUT"
+          echo "release: the key runs $what"
+      - name: Version, CHANGELOG, tag, GitHub release, stable into main
+        if: needs.state.outputs.publish == 'true' && needs.gates.result == 'success'
+        env:
+          RELEASE_APP_ID: ${{ vars.RELEASE_APP_ID }}
+          RELEASE_APP_KEY: ${{ secrets.RELEASE_APP_KEY }}
+          RELEASE_TOKEN_PERMISSIONS: '{"contents": "write", "workflows": "write", "pull_requests": "write", "checks": "read"}'
+          RELEASE_TREE: ${{ github.workspace }}
+          SCRIPTS: ${{ steps.scripts.outputs.dir }}
+        run: '"$SCRIPTS/scripts/release.sh" ci publish'
+      - name: What a run left undone, and the release pull request
+        if: ${{ !cancelled() && steps.scripts.outcome == 'success' }}
+        env:
+          RELEASE_APP_ID: ${{ vars.RELEASE_APP_ID }}
+          RELEASE_APP_KEY: ${{ secrets.RELEASE_APP_KEY }}
+          RELEASE_TOKEN_PERMISSIONS: '{"contents": "write", "workflows": "write", "pull_requests": "write", "checks": "write"}'
+          RELEASE_TREE: ${{ github.workspace }}
+          SCRIPTS: ${{ steps.scripts.outputs.dir }}
+        run: '"$SCRIPTS/scripts/release.sh" ci finalize'

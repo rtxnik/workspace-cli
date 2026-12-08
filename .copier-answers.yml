@@ -1,6 +1,10 @@
-_commit: v0.78.0
+_commit: v0.79.0
 _src_path: https://github.com/rtxnik/ai-agents-infra.git
+code_owner: rtxnik
 preset: base
 project_name: workspace-cli
 purpose: ws, a Go CLI that manages DevPod workspaces, with transparent proxy support.
+release: train
+release_from: 0.11.0
+release_publisher: workflow
 reviewer: coderabbit

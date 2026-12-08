@@ -44,9 +44,7 @@ sboms:
   - id: archive
     artifacts: archive
 
-changelog:
-  sort: asc
-  filters:
-    exclude:
-      - "^docs:"
-      - "^chore:"
+# Titled with the tag, and no header or footer: the text is the tag's CHANGELOG section alone
+# (--release-notes in .github/workflows/goreleaser.yml), which the release train's job compares.
+release:
+  name_template: "{{ .Tag }}"
