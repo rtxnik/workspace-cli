@@ -250,8 +250,8 @@ func TestSilenceUsageForms(t *testing.T) {
 		t.Error(v)
 	}
 	// A positive precondition: a scan that found nothing would pass.
-	if runE < 40 || hooks < 1 {
-		t.Fatalf("checked %d RunE literals and %d hooks; the package has more than 40 and at least 1", runE, hooks)
+	if runE < 39 || hooks < 1 {
+		t.Fatalf("checked %d RunE literals and %d hooks; want at least 39 RunE literals and 1 hook", runE, hooks)
 	}
 	t.Logf("checked %d RunE literals and %d hooks", runE, hooks)
 }

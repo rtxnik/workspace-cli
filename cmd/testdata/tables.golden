@@ -28,27 +28,25 @@ exit 0
 --- stderr (0 bytes)
 === ws status at COLUMNS=80
 exit 1
---- stdout (875 bytes)
-|╭───────────────┬────────────────────┬───────────┬───────────╮
-|│ REPO          │ BRANCH             │ STATUS    │ SYNC      │
-|├───────────────┼────────────────────┼───────────┼───────────┤
-|│ workspace-cli │ main               │ ✓ clean   │ +2 -1     │
-|│ vault-ai      │ feat/render-tables │ ~ dirty   │ no remote │
-|│ dotfiles      │                    │ ✗ missing │           │
-|╰───────────────┴────────────────────┴───────────┴───────────╯
-|1/3 repos healthy
+--- stdout (776 bytes)
+|╭───────────────┬────────────────────┬─────────┬───────────╮
+|│ REPO          │ BRANCH             │ STATUS  │ SYNC      │
+|├───────────────┼────────────────────┼─────────┼───────────┤
+|│ workspace-cli │ main               │ ✓ clean │ +2 -1     │
+|│ dotfiles      │ feat/render-tables │ ~ dirty │ no remote │
+|╰───────────────┴────────────────────┴─────────┴───────────╯
+|1/2 repos healthy
 --- stderr (0 bytes)
 === ws status at COLUMNS=40
 exit 1
---- stdout (599 bytes)
-|╭────────────┬─────────────┬───────────╮
-|│ REPO       │ BRANCH      │ STATUS    │
-|├────────────┼─────────────┼───────────┤
-|│ work…e-cli │ main        │ ✓ clean   │
-|│ vault-ai   │ feat/…ables │ ~ dirty   │
-|│ dotfiles   │             │ ✗ missing │
-|╰────────────┴─────────────┴───────────╯
-|1/3 repos healthy. Hidden: SYNC
+--- stdout (542 bytes)
+|╭──────────┬────────┬─────────┬────────╮
+|│ REPO     │ BRANCH │ STATUS  │ SYNC   │
+|├──────────┼────────┼─────────┼────────┤
+|│ wor…-cli │ main   │ ✓ clean │ +2 -1  │
+|│ dotfiles │ fe…les │ ~ dirty │ no re… │
+|╰──────────┴────────┴─────────┴────────╯
+|1/2 repos healthy
 --- stderr (0 bytes)
 === ws profiles at COLUMNS=80
 exit 0

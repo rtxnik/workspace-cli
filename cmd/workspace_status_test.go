@@ -43,9 +43,9 @@ func TestWorkspaceStatusAllClean(t *testing.T) {
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("expected no error, got: %v", err)
 	}
-	wantInTable(t, buf.String(), "workspace-cli", stateText(output.StateOK, "clean"), "3/3 repos healthy")
-	if n := strings.Count(buf.String(), stateText(output.StateOK, "clean")); n != 3 {
-		t.Errorf("%d repos read clean; want 3:\n%s", n, buf.String())
+	wantInTable(t, buf.String(), "workspace-cli", stateText(output.StateOK, "clean"), "2/2 repos healthy")
+	if n := strings.Count(buf.String(), stateText(output.StateOK, "clean")); n != 2 {
+		t.Errorf("%d repos read clean; want 2:\n%s", n, buf.String())
 	}
 }
 
@@ -68,9 +68,9 @@ func TestWorkspaceStatusDirtyRepo(t *testing.T) {
 	orig := probeRepoFn
 	defer func() { probeRepoFn = orig }()
 	probeRepoFn = stubProbe(map[string]workspace.RepoStatus{
-		"vault-ai": {
-			Name:   "vault-ai",
-			Path:   "/tmp/vault-ai",
+		"dotfiles": {
+			Name:   "dotfiles",
+			Path:   "/tmp/dotfiles",
 			Exists: true,
 			Branch: "main",
 			Clean:  false,
@@ -90,7 +90,7 @@ func TestWorkspaceStatusDirtyRepo(t *testing.T) {
 	if cliErr.code != 1 {
 		t.Errorf("expected exit code 1, got %d", cliErr.code)
 	}
-	wantInTable(t, buf.String(), stateText(output.StateBusy, "dirty"), "2/3 repos healthy")
+	wantInTable(t, buf.String(), stateText(output.StateBusy, "dirty"), "1/2 repos healthy")
 }
 
 func TestWorkspaceStatusMissingRepo(t *testing.T) {
@@ -114,14 +114,14 @@ func TestWorkspaceStatusMissingRepo(t *testing.T) {
 	if !errors.As(err, &cliErr) {
 		t.Fatalf("expected cliErrorWithExit, got: %v", err)
 	}
-	wantInTable(t, buf.String(), stateText(output.StateFail, "missing"), "2/3 repos healthy")
+	wantInTable(t, buf.String(), stateText(output.StateFail, "missing"), "1/2 repos healthy")
 }
 
 func TestWorkspaceStatusProbeError(t *testing.T) {
 	orig := probeRepoFn
 	defer func() { probeRepoFn = orig }()
 	probeRepoFn = stubProbe(map[string]workspace.RepoStatus{
-		"vault-ai": {Name: "vault-ai", Path: "/tmp/vault-ai", Exists: true, Error: "fatal: bad object HEAD"},
+		"dotfiles": {Name: "dotfiles", Path: "/tmp/dotfiles", Exists: true, Error: "fatal: bad object HEAD"},
 	})
 
 	cmd := newWorkspaceStatusCmd()
@@ -133,7 +133,7 @@ func TestWorkspaceStatusProbeError(t *testing.T) {
 	if err := cmd.Execute(); !errors.As(err, &cliErr) || cliErr.code != 1 {
 		t.Fatalf("expected cliErrorWithExit with code 1, got: %v", err)
 	}
-	wantInTable(t, buf.String(), stateText(output.StateFail, "error"), "fatal: bad object HEAD", "2/3 repos healthy")
+	wantInTable(t, buf.String(), stateText(output.StateFail, "error"), "fatal: bad object HEAD", "1/2 repos healthy")
 }
 
 func TestWorkspaceStatusJSON(t *testing.T) {
@@ -158,8 +158,8 @@ func TestWorkspaceStatusJSON(t *testing.T) {
 	if err := json.Unmarshal(buf.Bytes(), &statuses); err != nil {
 		t.Fatalf("invalid JSON: %v\n%s", err, buf.String())
 	}
-	if len(statuses) != 3 {
-		t.Errorf("expected 3 repos, got %d", len(statuses))
+	if len(statuses) != 2 {
+		t.Errorf("expected 2 repos, got %d", len(statuses))
 	}
 	for _, s := range statuses {
 		if !s.Clean {
@@ -194,5 +194,5 @@ func TestWorkspaceStatusOffMain(t *testing.T) {
 	if cliErr.code != 1 {
 		t.Errorf("expected exit code 1, got %d", cliErr.code)
 	}
-	wantInTable(t, buf.String(), "feat/workspace-status", "2/3 repos healthy")
+	wantInTable(t, buf.String(), "feat/workspace-status", "1/2 repos healthy")
 }

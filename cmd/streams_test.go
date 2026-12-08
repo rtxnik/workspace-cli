@@ -176,9 +176,6 @@ type streamsRow struct {
 	// child reaches through DOCKER_HOST, with the fake docker CLI on PATH for
 	// route lookups. Unset, the child's DOCKER_HOST reaches nothing.
 	docker *fakeDockerState
-	// inHome runs the child in the fixture's home rather than where the test
-	// runs, for a row whose arguments name a file there.
-	inHome bool
 }
 
 // reportCheck is the stdout check of a report row whose whole stdout the
@@ -231,9 +228,6 @@ func runStreamsChild(t *testing.T, fx streamsFixture, row streamsRow) (code int,
 	if row.docker != nil {
 		cmd.Env = append(cmd.Env, "DOCKER_HOST="+startFakeDocker(t, *row.docker))
 		writeFakeDockerCLI(t, fx.bin)
-	}
-	if row.inHome {
-		cmd.Dir = fx.home
 	}
 	if v, ok := os.LookupEnv("GOCOVERDIR"); ok {
 		cmd.Env = append(cmd.Env, "GOCOVERDIR="+v)
@@ -459,45 +453,6 @@ var streamsRows = []streamsRow{
 	{name: "ws proxy doctor --json: no daemon", args: []string{"proxy", "doctor", "--json"}, code: 1,
 		stdout: "{\n  \"ok\": false,\n  \"failedAt\": 0,\n  \"checks\": [\n    {\n      \"name\": \"docker reachable\",\n" +
 			"      \"ok\": false,\n      \"fix\": \"Start Docker (Docker Desktop or the daemon) and retry.\"\n    }\n  ]\n}\n"},
-	{name: "ws vault doctor: mixed bands", args: []string{"vault", "doctor"}, stub: "vault-doctor-mixed", code: 2,
-		check: reportCheck("Vault doctor", "  ⚠ degraded  stale-lock-files", "  ✗ failed    vault-ai-token",
-			"              Fix: provision via chezmoi+age per ADR-ai-06 §Auth; see dotfiles", "Overall: red (exit 2)")},
-	{name: "ws vault doctor --kill-orphans: no terminal", args: []string{"vault", "doctor", "--kill-orphans"},
-		stub: "vault-doctor-mixed", code: 1,
-		stderr: "✗ Cannot ask for confirmation: no terminal\n" +
-			"  stdin and stderr are not terminals\n" +
-			"\n" +
-			"  1. Skip the prompt  ws vault doctor --kill-orphans --yes\n"},
-	{name: "ws vault doctor --kill-orphans --yes: no terminal", args: []string{"vault", "doctor", "--kill-orphans", "--yes"},
-		stub: "vault-doctor-mixed", code: 2,
-		check: reportCheck("Vault doctor", "  ⚠ degraded  stale-lock-files", "  ✗ failed    vault-ai-token", "Overall: red (exit 2)")},
-	{name: "ws vault ingest --dedup-force: no terminal",
-		args:  []string{"vault", "ingest", "note.md", "--dedup-force", "--reason", "duplicate of the weekly note"},
-		setup: withIngestNote, inHome: true, code: 1,
-		stderr: "✗ Cannot ask for confirmation: no terminal\n" +
-			"  stdin and stderr are not terminals\n" +
-			"\n" +
-			"  1. Skip the prompt\n" +
-			"     ws vault ingest --dedup-force '--reason=duplicate of the weekly note' \\\n" +
-			"       --yes note.md\n"},
-	{name: "ws vault ingest --dedup-force --yes: no terminal",
-		args:  []string{"vault", "ingest", "note.md", "--dedup-force", "--reason", "duplicate of the weekly note", "--yes"},
-		setup: withIngestNote, inHome: true, stub: "vault-ingest-created",
-		stdout: "{\n  \"id\": \"zettel-20261011-stand-up\",\n  \"path\": \"30_Resources/zettel-20261011-stand-up.md\"\n}\n"},
-	{name: "ws vault status: mixed bands", args: []string{"vault", "status"}, stub: "vault-status-mixed", code: 1,
-		check: reportCheck("Vault status", "  ✓ ok        MCP liveness", "  ⚠ degraded  cost-tracker headroom",
-			"Overall: yellow (exit 1)")},
-	{name: "ws vault predict-bulk-load 40: a projection", args: []string{"vault", "predict-bulk-load", "40"}, stub: "predict-projection",
-		stdout: "Current rows\n" +
-			"  dedup   10\n" +
-			"  mcp     40\n" +
-			"  search  70\n" +
-			"  total   120\n" +
-			"\n" +
-			"Projection for 40 notes\n" +
-			"  Projected New Rows    200\n" +
-			"  Estimated Dedup Time  3.50s\n" +
-			"  Projected Segments    7\n"},
 	{name: "ws proxy up: no docker", args: []string{"proxy", "up"}, code: 1,
 		stderr: "~ Starting proxy\n" +
 			"✗ Starting proxy  <t>\n" +
@@ -586,7 +541,7 @@ var streamsRows = []streamsRow{
 	// tables baseline pins the table itself.
 	{name: "ws status: a dirty repo", args: []string{"status"}, setup: withRepos, code: 1,
 		check: func(t *testing.T, stdout string) {
-			for _, want := range []string{"│ vault-ai ", " ~ dirty ", "╯\n1/3 repos healthy\n"} {
+			for _, want := range []string{"│ dotfiles ", " ~ dirty ", "╯\n1/2 repos healthy\n"} {
 				if !strings.Contains(stdout, want) {
 					t.Errorf("stdout lacks %q:\n%s", want, stdout)
 				}
@@ -703,16 +658,6 @@ func withFakeDockerBuild(t *testing.T, fx streamsFixture) {
 	}
 }
 
-// withIngestNote writes note.md, a note that passes ws vault ingest's input
-// checks, into the fixture's home.
-func withIngestNote(t *testing.T, fx streamsFixture) {
-	t.Helper()
-	note := "---\ntype: zettel\nzone: 30_Resources\ntitle: Stand-up\n---\n\n# Stand-up\n\nWhat was decided.\n"
-	if err := os.WriteFile(filepath.Join(fx.home, "note.md"), []byte(note), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // deleteNotFound is what ws delete prints for a workspace that is not there.
 const deleteNotFound = "✗ Workspace \"nosuch\" not found\n" +
 	"\n" +
@@ -817,7 +762,7 @@ func TestStatusIgnoresTheSystemGitConfig(t *testing.T) {
 	row := streamsRow{name: "ws status under a system gitconfig", args: []string{"status"}, env: []string{"GIT_CONFIG_SYSTEM=" + system}}
 	code, stdout, stderr := runStreamsChild(t, fx, row)
 	if code != 1 || !strings.Contains(stdout, "~ dirty") || stderr != "" {
-		t.Errorf("exit %d\n--- stdout:\n%s--- stderr:\n%s\nwant exit 1, vault-ai dirty, and nothing on stderr", code, stdout, stderr)
+		t.Errorf("exit %d\n--- stdout:\n%s--- stderr:\n%s\nwant exit 1, dotfiles dirty, and nothing on stderr", code, stdout, stderr)
 	}
 }
 

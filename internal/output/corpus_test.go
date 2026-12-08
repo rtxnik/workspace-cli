@@ -611,7 +611,7 @@ func fxCorpusBuild() []fixture {
 			Title: "Proxy is up, but 2 of 3 workspace routes are degraded",
 			Cause: "iptables: no chain/target/match by that name (exit 1)",
 			Facts: []Fact{{K: "stage", V: "post-start route fix"}, {K: "proxy", V: "devpod-proxy at 172.31.0.2"},
-				{K: "failed", V: "ws-vault-ai, ws-lazyray"}},
+				{K: "failed", V: "ws-frontend, ws-backend"}},
 			Steps: []Remedy{{Label: "Retry the route fix", Cmd: "ws proxy fix-routes"}, {Label: "Diagnose the stack", Cmd: "ws proxy doctor"}},
 		}, nil},
 		{"problem/multiline-cause", "§6.2 multi-line upstream error", Problem{
@@ -657,8 +657,8 @@ func fxCorpusBuild() []fixture {
 		{"problem/words", "§3.6 phase 6: a step given as words", Problem{
 			Title: "Cannot ask for confirmation: no terminal",
 			Cause: "stdin is not a terminal",
-			Steps: []Remedy{{Label: "Skip the prompt", Words: []string{"ws", "vault", "ingest", "--dedup-force",
-				"'--reason=a dup'", "--yes", "--", "-draft.md"}}},
+			Steps: []Remedy{{Label: "Skip the prompt", Words: []string{"ws", "proxy", "update",
+				"--mode=residential", "--force", "--", "v26.2.6"}}},
 		}, nil},
 	}
 	for _, pf := range problems {
@@ -767,7 +767,7 @@ func fxCorpusBuild() []fixture {
 	}{
 		{"checks/proxy-doctor", "§6.1 checks + §6.5 all six states", checksAll, allSix},
 		{"checks/name64", "§6.2 64-character name, multi-line note", Checks{
-			Title: "Vault doctor", Items: []Check{
+			Title: "Proxy doctor", Items: []Check{
 				{fxName64, StateFail, fxMultilineErr}, {"short", StateOK, ""}}},
 			[]fxState{{StateFail, ""}, {StateOK, ""}}},
 		{"checks/unbreakable-200", "§6.2 200-character unbreakable token", Checks{

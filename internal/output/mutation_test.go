@@ -533,9 +533,7 @@ func TestMutationHarness(t *testing.T) {
 //	  grapheme cluster, and RuneSegmentation only weakens that to a whole RUNE.
 //	  No flag makes the layer emit a broken rune.
 //	  The source change that would fail it: a cut taken in BYTES — s[:n] at an
-//	  arbitrary offset, which is literally `tools[:maxTools-1]` at
-//	  cmd/profile.go:63 and `func truncate(s string, maxLen int) string` at
-//	  cmd/vault_status.go:450, the two measured defects this layer replaces.
+//	  arbitrary offset inside a multi-byte rune.
 //	  Its control: TestDetectorsCanFail — utf8.ValidString accepts valid CJK
 //	  and rejects a mid-rune slice.
 //

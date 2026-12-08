@@ -14,7 +14,7 @@ func TestShellQuoteWritesWords(t *testing.T) {
 	for _, tc := range []struct{ word, want string }{
 		{"ops", "ops"},
 		{"--force", "--force"},
-		{"--reason=x", "--reason=x"},
+		{"--workspace=x", "--workspace=x"},
 		{"-draft.md", "-draft.md"},
 		{"a/b:c@d%e+f,g_h.i=j", "a/b:c@d%e+f,g_h.i=j"},
 		{"", "''"},
@@ -77,15 +77,15 @@ func splitBySh(t *testing.T, text string) []string {
 // Problem.Render at 29, 40 and 80 columns and unbounded, gives back exactly
 // the words it was built from when a POSIX shell splits it — whatever the
 // words hold: a ', a space, two spaces, an empty word, a word that begins
-// with - or with =, a --reason long enough to wrap. A rendered line wider
+// with - or with =, a path long enough to wrap. A rendered line wider
 // than the budget holds a single word.
 func TestRemedyWordsRoundTrip(t *testing.T) {
-	long := "--reason=" + strings.Repeat("duplicate of last week's note ", 4)
+	long := strings.Repeat("last week's project/", 4)
 	argvs := [][]string{
 		{"ws", "delete", "--force", "ops"},
-		{"ws", "vault", "ingest", "--dedup-force", "--reason=it's the weekly note, again", "--yes", "--", "-draft.md"},
-		{"ws", "vault", "ingest", "--dedup-force", long, "--yes", "notes/2026-10-10 stand-up.md"},
-		{"ws", "vault", "ingest", "--dedup-force", "--reason=", "--yes", "note.md"},
+		{"ws", "detect", "--", "it's the weekly project, again"},
+		{"ws", "detect", "--", long},
+		{"ws", "proxy", "test", "--workspace="},
 		{"ws", "proxy", "profile", "rm", "--force", "--", "-x"},
 		{"ws", "delete", "--force", "=name"},
 		{"ws", "x", "", "a  b", "'", `\`},
@@ -132,13 +132,12 @@ func TestRemedyWordsRoundTrip(t *testing.T) {
 // than the first.
 func TestRemedyWordsLayout(t *testing.T) {
 	p := Problem{Title: "Cannot ask for confirmation: no terminal", Steps: []Remedy{{Label: "Skip the prompt",
-		Words: []string{"ws", "vault", "ingest", "--dedup-force", "--reason=x", "--yes", "--", "-draft.md"}}}}
+		Words: []string{"ws", "proxy", "update", "--mode=residential", "--force", "--", "v26.2.6"}}}}
 	rendered := p.Render(NewStreamAt(io.Discard, MinWidth, false, ColourNone, false))
 	want := "  1. Skip the prompt\n" +
-		"     ws vault ingest \\\n" +
-		"       --dedup-force \\\n" +
-		"       --reason=x --yes -- \\\n" +
-		"       -draft.md"
+		"     ws proxy update \\\n" +
+		"       --mode=residential \\\n" +
+		"       --force -- v26.2.6"
 	if !strings.HasSuffix(rendered, "\n"+want) {
 		t.Errorf("at %d the step is laid out\n%s\nwant it to end\n%s", MinWidth, rendered, want)
 	}

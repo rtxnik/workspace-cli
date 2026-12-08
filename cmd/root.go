@@ -52,15 +52,8 @@ var rootCmd = &cobra.Command{
 	DisableSuggestions: true,
 }
 
-// cliErrorWithExit is the leaf-level error type that surfaces a non-default
-// exit code. Per CONTEXT D-18 + envelope.go MapErrorCodeToExitCode, exit
-// codes 0-7 map to the documented MCP error codes; a leaf wraps the failing
-// envelope into a cliErrorWithExit{code, msg} and the process exits with code.
-//
-// A non-empty msg is printed once, by the root, like any other error. An
-// empty msg, unwrapped, prints nothing: the command has already printed
-// everything the operator needs — vault-health-score's score on stdout, a
-// status report — and the exit code is the rest of its interface.
+// cliErrorWithExit gives the root an exit code and an optional diagnostic.
+// Commands that have already printed a report leave msg empty.
 type cliErrorWithExit struct {
 	code int
 	msg  string

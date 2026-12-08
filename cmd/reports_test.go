@@ -16,8 +16,7 @@ import (
 	"github.com/rtxnik/workspace-cli/internal/proxyengine"
 )
 
-// The reports of phase 5 — ws proxy status, check, doctor and test, ws vault
-// doctor, status and predict-bulk-load, and the profile wizard's summary —
+// The reports of ws proxy status, check, doctor and test, and the profile wizard's summary,
 // built by the commands' own builders and composed as writeReport composes
 // them, held to the width contract at every width (§4.1) and whole in a pipe
 // (§4.2). The fixtures reuse the tables' 64-character name and 200-character
@@ -165,54 +164,6 @@ func sweepReports(t *testing.T) []sweptReport {
 		"Tunnel NOT active — direct and proxied exit IPs are the same",
 		tunnelReport(proxyengine.ProbeResult{DirectIP: sweepIPv6, ProxiedIP: sweepIPv6, Latency: 2345 * time.Millisecond}, ""))
 
-	doctor := []*doctorCheck{
-		{Name: "orphan-mcp-subprocess", Band: bandGreen, Detail: "0 orphan MCP subprocesses"},
-		{Name: "vault-ai-token", Band: bandRed, Detail: "VAULT_AI_TOKEN unset or empty",
-			Remediation: "provision the token, then re-run: ws vault doctor"},
-		{Name: "xrepo-contract-parity", Band: bandYellow, Detail: "check-xrepo-contract.sh not found under /home/" + sweepName,
-			Remediation: "restore the contract script: " + sweepToken},
-		{Name: "索引-一致性", Band: statusBand("purple"), Detail: sweepMultiline + "\n" + sweepCJK},
-	}
-	values := []string{}
-	for _, c := range doctor {
-		values = append(values, c.Name, c.Detail)
-		if c.Remediation != "" {
-			values = append(values, "Fix: "+c.Remediation)
-		}
-	}
-	add("ws vault doctor: mixed bands", values,
-		[]string{"✓ ok", "✗ failed", "⚠ degraded", "? unknown"},
-		"Overall: red (exit 2)",
-		vaultDoctorReport(doctor, bandRed, 2))
-
-	status := &statusReport{OverallBand: bandRed, ExitCode: 2, Signals: []statusSignal{
-		{Label: "mcp reachable", Band: bandGreen, Detail: "answered in 12ms"},
-		{Label: "index freshness", Band: bandYellow, Detail: "skipped (MCP unreachable)"},
-		{Label: "dedup backlog", Band: bandRed, Detail: sweepToken},
-		{Label: "数据完整性", Band: statusBand("purple"), Detail: sweepCJK},
-	}}
-	values = nil
-	for _, sig := range status.Signals {
-		values = append(values, sig.Label, sig.Detail)
-	}
-	add("ws vault status: mixed bands", values,
-		[]string{"✓ ok", "⚠ degraded", "✗ failed", "? unknown"},
-		"Overall: red (exit 2)",
-		vaultStatusReport(status))
-
-	current, projection := predictReport(40, &predictResult{
-		CurrentRowsPerStream: map[string]int{sweepName: 10, "数据流": 40, "mcp": 70},
-		ProjectedNewRows:     200, EstimatedDedupSeconds: 3.5, ProjectedSegmentCount: 7,
-	})
-	add("ws vault predict-bulk-load 40",
-		[]string{sweepName + " 10", "数据流 40", "mcp 70", "total 120", "Projection for 40 notes", "Projected New Rows 200",
-			"Estimated Dedup Time 3.50s", "Projected Segments 7"},
-		nil, "", current, projection)
-	current, projection = predictReport(1, &predictResult{})
-	add("ws vault predict-bulk-load 1: no rows",
-		[]string{"total 0", "Projection for 1 note", "Projected New Rows 0", "Estimated Dedup Time 0.00s", "Projected Segments 0"},
-		nil, "", current, projection)
-
 	add("the profile wizard's summary",
 		[]string{"Name " + sweepName, "Image " + sweepImage, "Packages curl git " + sweepToken, "Tools go, golangci-lint, 数据工具", "DinD true"},
 		nil, "",
@@ -317,24 +268,9 @@ func roleSGR(t *testing.T, st output.State) string {
 	return leadingSGR(value)
 }
 
-// TestReportsStackInOrder: where a block stacks, every key goes above its
-// value and the block keeps its order — the projection below 36 columns, and
-// ws proxy status's workspaces under a 64-character name — and a stacked
-// state carries its own role's colour on every line it wraps to: the colour
-// the layer gives the same state on the aligned path.
+// TestReportsStackInOrder checks key order and colour when workspace rows wrap.
 func TestReportsStackInOrder(t *testing.T) {
-	_, projection := predictReport(40, &predictResult{ProjectedNewRows: 200, EstimatedDedupSeconds: 3.5, ProjectedSegmentCount: 7})
 	plain := func(w int) *output.Stream { return output.NewStreamAt(io.Discard, w, true, output.ColourNone, false) }
-	want := "Projection for 40 notes\n" +
-		"  Projected New Rows\n    200\n" +
-		"  Estimated Dedup Time\n    3.50s\n" +
-		"  Projected Segments\n    7"
-	if got := projection.Render(plain(35)); got != want {
-		t.Errorf("the projection at 35 columns:\n%s\nwant:\n%s", got, want)
-	}
-	if got := projection.Render(plain(36)); !strings.Contains(got, "\n  Projected New Rows    200\n") {
-		t.Errorf("the projection at 36 columns stacks; want it aligned:\n%s", got)
-	}
 
 	// At 70 columns the 64-character key leaves the value column 2 cells,
 	// under §4.4's 12: each workspace's key on a line of its own, its verdict
@@ -411,9 +347,6 @@ func reportsCases() []streamsRow {
 		{name: "ws proxy test: tunnel down", args: []string{"proxy", "test"}, stub: "tunnel-down", docker: &fakeHealthyProxy},
 		{name: "ws proxy doctor: no daemon", args: []string{"proxy", "doctor"}},
 		{name: "ws proxy doctor: the image's datapath differs", args: []string{"proxy", "doctor"}, docker: &fakeHealthyProxy},
-		{name: "ws vault doctor: mixed bands", args: []string{"vault", "doctor"}, stub: "vault-doctor-mixed"},
-		{name: "ws vault status: mixed bands", args: []string{"vault", "status"}, stub: "vault-status-mixed"},
-		{name: "ws vault predict-bulk-load 40: a projection", args: []string{"vault", "predict-bulk-load", "40"}, stub: "predict-projection"},
 	} {
 		for _, w := range []string{"80", "40"} {
 			row := c
