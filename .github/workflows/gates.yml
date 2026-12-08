@@ -4,12 +4,15 @@ name: gates
 
 on:
   pull_request:
+    branches: [main]
     types: [opened, synchronize, reopened, edited] # edited: the PR body is checked again
   push:
     branches: [main]
+  workflow_call: # the release job on stable runs the gates again (.github/workflows/release.yml)
 
 permissions:
   contents: read
+  pull-requests: read # the last step reads the owner's review
 
 jobs:
   gates:
@@ -46,6 +49,8 @@ jobs:
           PUSH_AFTER: ${{ github.sha }}
         run: |
           if [ "$EVENT" = pull_request ]; then base="$PR_BASE"; head="$PR_HEAD"; else base="$PUSH_BEFORE"; head="$PUSH_AFTER"; fi
+          # A release run started by hand has no push before it: the commits since the last release.
+          [ -n "$base" ] || base="$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' "$head" 2>/dev/null || true)"
           # No usable base (the first push of a branch, or history rewritten): every commit, the first one too.
           if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null; then range="$base..$head"; else range="$head"; fi
           echo "RANGE=$range" >> "$GITHUB_ENV"
@@ -76,7 +81,7 @@ jobs:
 
       # A skipped test, a silenced linter or scanner, a deleted test or assertion, or an edited gate
       # turns a red check green without a fix. A line `Weakened checks: <what and why>` in the PR
-      # description lets it through with a warning: the owner decides at merge.
+      # description lets it through with a warning, and the last step waits for the owner.
       - name: No weakened checks
         if: github.event_name == 'pull_request'
         env:
@@ -85,6 +90,15 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: perl .github/no-weakened-checks.pl "$PR_BASE" "$PR_HEAD"
 
+      # Each PR describes its change in a note, and only the release writes VERSION and CHANGELOG.md
+      # (changes/README.md).
+      - name: Change note
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: scripts/notes.sh check "$PR_BASE" "$PR_HEAD"
+
       # The same script agents run before each commit: tests, linters, build.
       - name: Repository checks
         run: |
@@ -92,3 +106,16 @@ jobs:
           elif [ -e scripts/check.sh ]; then
             echo "::error::scripts/check.sh is not executable, so nothing ran: git update-index --chmod=+x scripts/check.sh"; exit 1
           else echo "::notice::no scripts/check.sh yet: nothing checks that the code works"; fi
+
+      # A PR that weakens a check waits for the owner's approval of its head (ADR 0016 and ADR 0031
+      # of ai-agents-infra): auto-merge would merge it once the steps above pass. The approval runs
+      # this workflow again (.github/workflows/owner-approval.yml).
+      - name: Waits for the owner if it weakens a check
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          OWNER: ${{ github.repository_owner }}
+        run: .github/owner-approved.sh

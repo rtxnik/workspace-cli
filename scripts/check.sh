@@ -15,3 +15,5 @@ go test -race ./...
 
 drift="$("$(go env GOROOT)/bin/gofmt" -l .)"
 if [ -n "$drift" ]; then echo "gofmt drift:"; echo "$drift"; exit 1; fi
+
+scripts/notes.sh lint

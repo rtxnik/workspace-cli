@@ -1,0 +1,8 @@
+# The owner reviews each PR that changes these paths before it merges: the gates, the release
+# train and its settings (ADR 0031 of ai-agents-infra). Its ruleset on main, from release-setup.sh
+# of ai-agents-infra, requires that review of the newest commit.
+# Managed by the ai-agents-infra template: a path of this repository's own goes below the others,
+# with a class for it in .github/release.conf, and `copier update` keeps it.
+/.github/ @rtxnik
+/scripts/notes.sh @rtxnik
+/.pre-commit-config.yaml @rtxnik
