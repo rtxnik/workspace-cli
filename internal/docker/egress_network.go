@@ -44,7 +44,7 @@ func (n egressNetwork) inspect(ctx context.Context, cli DockerClient) (network.I
 		(info.IPAM.Config[0].IPRange != "" && info.IPAM.Config[0].IPRange != n.pool) ||
 		(n.internal() && (mode != "isolated" || info.Options[bridgeNameOption] != n.bridge)) ||
 		(!n.internal() && mode != "" && mode != "nat") {
-		return info, fmt.Errorf("Docker network %q conflicts with the required bridge %s (internal=%t, IPv6 disabled); plan a separate migration",
+		return info, fmt.Errorf("existing Docker network %q conflicts with the required bridge %s (internal=%t, IPv6 disabled), plan a separate migration",
 			n.name, n.subnet, n.internal())
 	}
 	return info, nil

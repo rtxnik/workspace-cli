@@ -61,11 +61,11 @@ func stackDaemon(ctx context.Context, host string) (egressClient, string, error)
 	ping, err := cli.Ping(ctx)
 	if err != nil {
 		_ = cli.Close()
-		return nil, "", fmt.Errorf("Docker daemon is unreachable: %w", err)
+		return nil, "", fmt.Errorf("cannot reach the Docker daemon: %w", err)
 	}
 	if versions.LessThan(ping.APIVersion, minDockerAPI) {
 		_ = cli.Close()
-		return nil, "", fmt.Errorf("Docker Engine API %s or newer is required for isolated gateways and uplink priority", minDockerAPI)
+		return nil, "", fmt.Errorf("isolated gateways and uplink priority require Docker Engine API %s or newer", minDockerAPI)
 	}
 	info, err := cli.Info(ctx)
 	if err != nil {

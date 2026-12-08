@@ -344,7 +344,7 @@ func waitProfileValidation(ctx context.Context, cli DockerClient, id string) err
 			if v.State.ExitCode == 0 && !v.State.Dead {
 				return nil
 			}
-			return errors.New("Xray rejected the private profile; check the pinned IPs, credentials and selected transport in the source JSON")
+			return errors.New("candidate Xray rejected the private profile, check the pinned IPs, credentials and selected transport in the source JSON")
 		}
 		select {
 		case <-ctx.Done():
