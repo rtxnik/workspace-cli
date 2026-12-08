@@ -232,7 +232,7 @@ func lockEgress(dir string) (func(), error) {
 // networks. Existing DevPods never participate in container replacement.
 func ManageStack(ctx context.Context, cfg config.Config, mode config.EgressMode, action EgressAction, version string, log *output.Log) error {
 	if version != "" && !validXrayVersion.MatchString(version) {
-		return errors.New("Xray version must have the form vX.Y.Z")
+		return errors.New("expected an Xray version in the form vX.Y.Z")
 	}
 	digest, err := egressRecipe(cfg)
 	if err != nil {

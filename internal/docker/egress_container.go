@@ -295,7 +295,7 @@ func (c egressComponent) launch(ctx context.Context, cli DockerClient, image, sn
 		return id, fmt.Errorf("create %s: %w", c.name(), err)
 	}
 	if id == "" {
-		return "", errors.New("Docker did not return a container ID")
+		return "", errors.New("missing container ID in Docker response")
 	}
 	if err := cli.ContainerStart(op, id, container.StartOptions{}); err != nil {
 		return id, fmt.Errorf("start %s: %w", c.name(), err)
@@ -323,7 +323,7 @@ func validateEgressCandidate(ctx context.Context, cli DockerClient, image, snaps
 		return errors.Join(fmt.Errorf("create isolated profile validation container: %w", err), removeEgressContainer(cli, v.ID))
 	}
 	if v.ID == "" {
-		return errors.New("Docker did not return a profile validation container ID")
+		return errors.New("missing profile validation container ID in Docker response")
 	}
 	err = cli.ContainerStart(ctx, v.ID, container.StartOptions{})
 	if err == nil {
