@@ -8,8 +8,6 @@ updates:
       interval: "weekly"
       day: "monday"
     open-pull-requests-limit: 5
-    labels:
-      - "dependencies"
     groups:
       go-deps:
         patterns:
@@ -43,8 +41,6 @@ updates:
       interval: "weekly"
       day: "monday"
     open-pull-requests-limit: 5
-    labels:
-      - "dependencies"
     groups:
       actions:
         patterns:
