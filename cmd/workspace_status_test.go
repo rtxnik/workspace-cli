@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -195,4 +197,20 @@ func TestWorkspaceStatusOffMain(t *testing.T) {
 		t.Errorf("expected exit code 1, got %d", cliErr.code)
 	}
 	wantInTable(t, buf.String(), "feat/workspace-status", "1/2 repos healthy")
+}
+
+func TestStatusUsesAvailableCheckouts(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	legacy := filepath.Join(home, "projects")
+	orca := filepath.Join(home, "orca", "projects", "workstation")
+	for _, dir := range []string{filepath.Join(legacy, "workspace-cli"), filepath.Join(legacy, "dotfiles"), filepath.Join(orca, "workspace-cli")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{filepath.Join(orca, "workspace-cli"), filepath.Join(legacy, "dotfiles")}
+	if got := repoList(); !slices.Equal(got, want) {
+		t.Fatalf("repos = %v, want %v", got, want)
+	}
 }

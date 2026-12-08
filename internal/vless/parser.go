@@ -51,7 +51,7 @@ func Parse(uri string) (VLESSConfig, error) {
 
 	u, err := url.Parse(uri)
 	if err != nil {
-		return VLESSConfig{}, fmt.Errorf("parse URI: %w", err)
+		return VLESSConfig{}, fmt.Errorf("invalid VLESS URI: check the address, port and URL escaping")
 	}
 
 	if u.User == nil {
@@ -60,15 +60,12 @@ func Parse(uri string) (VLESSConfig, error) {
 
 	uuid := u.User.Username()
 	if !uuidRegex.MatchString(uuid) {
-		return VLESSConfig{}, fmt.Errorf("invalid UUID format %q: expected 8-4-4-4-12 hex", uuid)
+		return VLESSConfig{}, fmt.Errorf("invalid UUID format: expected 8-4-4-4-12 hex")
 	}
 
 	port, err := strconv.Atoi(u.Port())
-	if err != nil {
-		return VLESSConfig{}, fmt.Errorf("invalid port %q: %w", u.Port(), err)
-	}
-	if port < 1 || port > 65535 {
-		return VLESSConfig{}, fmt.Errorf("invalid port %d: must be 1-65535", port)
+	if err != nil || port < 1 || port > 65535 {
+		return VLESSConfig{}, fmt.Errorf("invalid port: must be 1-65535")
 	}
 
 	q := u.Query()

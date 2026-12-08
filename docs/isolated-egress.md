@@ -182,16 +182,16 @@ wire behavior before relying on it.
   to change Xray. On a fresh stack the recipe supplies the default.
 - `ws proxy restart --mode MODE` restarts the existing proxy and its
   immutable snapshot. `ws proxy rebuild --mode MODE` rebuilds the selected
-  proxy and guard from the installed assets before applying them. An
-  existing primary guard serving residential anchors stays in place during
-  a residential rebuild.
+  proxy and guard from the installed assets before applying them. A residential rebuild also updates an outdated primary
+  guard without requiring a primary upstream profile.
 - The proxy replacement keeps the same client and uplink networks and
   static gateway. Expect a short outage while the new proxy verifies its
   exit. An unhealthy candidate is removed and the compatible previous
   proxy is restored and rechecked, when available. The failed update
   returns a nonzero status even after a successful rollback.
 - `ws proxy recover --mode MODE` reconciles the stack, restarts the selected
-  guard and handles an interrupted proxy replacement. It can bring a
+  guard and handles an interrupted proxy replacement. Residential recovery
+  also repairs an unhealthy or outdated primary guard. It can bring a
   missing stack back from the pinned assets and private profile. If
   recovery reports a conflict, inspect it before acting. Never remove an
   occupied network to make the command pass.

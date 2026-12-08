@@ -85,7 +85,7 @@ ia=$(ls -i "${p4}/bin/ws" | awk '{print $1}')
 [ "$ib" != "$ia" ] || { echo "FAIL: upgrade reused inode"; exit 1; }
 echo "PASS: upgrade replaced binary on a new inode"
 
-# Case 8: non-executing binary fails the post-install smoke check.
+# Case 8: a failed smoke check preserves the installed binary.
 d8="${work}/d8"; mkdir -p "$d8"
 printf '#!/bin/sh\nexit 7\n' > "${work}/ws"; chmod +x "${work}/ws"
 tar -C "$work" -czf "${d8}/${archive}" ws
@@ -93,11 +93,12 @@ tar -C "$work" -czf "${d8}/${archive}" ws
 ( cd "$d8" && { command -v sha256sum >/dev/null 2>&1 && sha256sum "$archive" || shasum -a 256 "$archive"; } > checksums.txt )
 printf 'fake-sig\n' > "${d8}/checksums.txt.minisig"
 e8="${work}/c8.err"
-if PATH="${okbin}:${PATH}" WS_VERSION=v0.0.0-test WS_BASE_URL="file://${d8}" PREFIX="${work}/root8" sh "$installer" 2>"$e8"; then
+if PATH="${okbin}:${PATH}" WS_VERSION=v0.0.0-test WS_BASE_URL="file://${d8}" PREFIX="$p4" sh "$installer" 2>"$e8"; then
     echo "FAIL: non-executing binary reported installed"; exit 1
 fi
 grep -q 'failed to execute' "$e8" || { echo "FAIL: smoke-check message missing:"; cat "$e8"; exit 1; }
-echo "PASS: non-executing binary fails the smoke check"
+[ "$("$p4/bin/ws" --version)" = fake-ws ] || { echo "FAIL: upgrade lost the previous ws"; exit 1; }
+echo "PASS: failed smoke check preserves the previous ws"
 
 # Case 9: signature policy decided BEFORE the archive download.
 d9="${work}/d9"; mkdir -p "$d9"; cp "${dist}/checksums.txt" "${d9}/checksums.txt"
@@ -109,4 +110,10 @@ grep -q "failed to download ${archive}" "$e9" && { echo "FAIL: archive fetched b
 grep -Eq 'no checksums\.txt\.minisig asset|could not download checksums\.txt\.minisig' "$e9" || { echo "FAIL: missing-minisig reason absent:"; cat "$e9"; exit 1; }
 echo "PASS: signature policy decided before the archive download"
 
+mkdir -p "$work/root10/bin/ws"
+if PATH="$okbin:$PATH" WS_VERSION=v0.0.0-test WS_BASE_URL="file://$dist" PREFIX="$work/root10" sh "$installer" 2>/dev/null; then
+    echo "FAIL: installer accepted a directory as a binary"; exit 1
+fi
+test -z "$(ls -A "$work/root10/bin/ws")" || exit 1
+echo "PASS: directory destination stays empty"
 echo "ALL PASS"

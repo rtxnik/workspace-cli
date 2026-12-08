@@ -622,3 +622,18 @@ func TestProfileShowHysteria2JSONNoUUID(t *testing.T) {
 		t.Errorf("ws proxy profile show --json into a failing writer returned %v; want the write error", err)
 	}
 }
+
+func TestProxyProfileAddKeepsCredentialsOutOfErrors(t *testing.T) {
+	fx := newStreamsFixture(t)
+	const marker = "private-test-marker"
+	for _, uri := range []string{
+		"hy2://" + marker + "@example.test:bad",
+		"vless://" + marker + "@example.test:bad",
+		"vless://" + marker + "@example.test:443",
+	} {
+		code, stdout, stderr := runStreamsChild(t, fx, streamsRow{args: []string{"proxy", "profile", "add", "new", uri}})
+		if code == 0 || stderr == "" || strings.Contains(stdout+stderr, marker) {
+			t.Errorf("unexpected exit or diagnostic for invalid profile: exit=%d stdout=%q stderr=%q", code, stdout, stderr)
+		}
+	}
+}

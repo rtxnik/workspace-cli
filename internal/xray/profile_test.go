@@ -786,3 +786,41 @@ func TestListProfilesMaskingByteLevel(t *testing.T) {
 		}
 	}
 }
+
+func TestAddPreservesUnknownRoutingFieldsAndRefusesBrokenSource(t *testing.T) {
+	cfg := mkTestCfg(t)
+	const routing = `{"domainMatcher":"linear","balancers":[{"strategy":{"settings":{"expected":3}}}]}`
+	source := filepath.Join(cfg.XrayProfilesDir, "source.json")
+	if err := os.WriteFile(source, []byte(`{"routing":`+routing+`}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(source, cfg.XrayConfig); err != nil {
+		t.Fatal(err)
+	}
+	const uri = "hy2://sample@example.test:443"
+	if err := AddProfile(cfg, "target", uri, false); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(cfg.XrayProfilesDir, "target.json")
+	before, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct{ Routing json.RawMessage }
+	if err := json.Unmarshal(before, &config); err != nil {
+		t.Fatal(err)
+	}
+	var got bytes.Buffer
+	if err := json.Compact(&got, config.Routing); err != nil || got.String() != routing {
+		t.Fatalf("routing = %s, %v", got.String(), err)
+	}
+	if err := os.Remove(source); err != nil {
+		t.Fatal(err)
+	}
+	if err := AddProfile(cfg, "target", uri, true); err == nil {
+		t.Fatal("overwrote target with an unreadable source")
+	}
+	if after, err := os.ReadFile(target); err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("target changed after failure: %v", err)
+	}
+}

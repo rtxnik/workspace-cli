@@ -14,6 +14,7 @@ var proxyRecreateCmdFn = docker.ProxyRecreate
 
 var proxyRecreateCmd = &cobra.Command{
 	Use:   "recreate",
+	Args:  noEgressArgs,
 	Short: "Recreate the proxy container (destroys + creates new container)",
 	Long: `Remove the proxy container and create a new one on the same network
 with the same IP. Use this after changing container-level settings (image,

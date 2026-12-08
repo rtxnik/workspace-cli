@@ -53,7 +53,7 @@ func egressMutation(cmd *cobra.Command, cfg config.Config, action docker.EgressA
 	if action != docker.EgressUp {
 		force, _ := cmd.Flags().GetBool("force")
 		if !force {
-			workspaces, err := checkEgressConnected(cmd.Context(), mode)
+			workspaces, err := checkEgressConnected(cmd.Context(), cfg, mode, action)
 			if err != nil {
 				return err
 			}

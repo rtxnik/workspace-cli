@@ -94,7 +94,7 @@ func (c egressComponent) owns(v container.InspectResponse, backup bool) bool {
 			slices.Contains(v.Config.Env, "WS_TARGET_DISCOVERY=devpod")
 	}
 	if host.Privileged || host.PidMode != "" || host.NetworkMode != container.NetworkMode(c.stack.ClientNetwork) ||
-		!slices.Contains(host.CapAdd, "NET_ADMIN") || len(host.Mounts) != 1 ||
+		!slices.ContainsFunc(host.CapAdd, func(cap string) bool { return strings.TrimPrefix(cap, "CAP_") == "NET_ADMIN" }) || len(host.Mounts) != 1 ||
 		!hasMount(host.Mounts, mount.TypeBind, host.Mounts[0].Source, "/etc/xray", true) ||
 		!filepath.IsAbs(host.Mounts[0].Source) ||
 		!slices.Contains(v.Config.Env, "WS_PROXY_FIXED_EGRESS=1") ||
@@ -160,7 +160,7 @@ func (c egressComponent) create(ctx context.Context, cli DockerClient, image, sn
 		spec.Env = []string{"WS_PROXY_FIXED_EGRESS=1", "WS_PROXY_GUARD_REQUIRED=1",
 			"WS_PROXY_REQUIRE_SEPARATE_UPLINK=1", "WS_PROXY_CLIENT_SUBNET=" + c.stack.ClientSubnet}
 		host.NetworkMode = container.NetworkMode(c.stack.ClientNetwork)
-		host.CapAdd = []string{"NET_ADMIN"}
+		host.CapAdd = []string{"CAP_NET_ADMIN"}
 		host.Sysctls = proxySysctls()
 		host.Mounts = []mount.Mount{{Type: mount.TypeBind, Source: snapshot, Target: "/etc/xray", ReadOnly: true}}
 		networks = &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{
@@ -316,7 +316,7 @@ func validateEgressCandidate(ctx context.Context, cli DockerClient, image, snaps
 		Healthcheck:     &container.HealthConfig{Test: []string{"NONE"}},
 	}, &container.HostConfig{
 		NetworkMode: "none",
-		CapAdd:      []string{"NET_ADMIN"}, // Xray's file capability must be in the bounding set.
+		CapAdd:      []string{"CAP_NET_ADMIN"}, // Xray's file capability must be in the bounding set.
 		Mounts:      []mount.Mount{{Type: mount.TypeBind, Source: snapshot, Target: "/etc/xray", ReadOnly: true}},
 	}, nil, nil, "")
 	if err != nil {

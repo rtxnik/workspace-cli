@@ -248,7 +248,10 @@ func Startup(ctx context.Context, cfg config.Config, name string) (string, error
 	dir := filepath.Join(cfg.WorkspacesDir, name, ".devcontainer")
 	dc, err := readDevcontainer(filepath.Join(dir, "devcontainer.json"))
 	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
+		if _, statErr := os.Lstat(filepath.Join(cfg.WorkspacesDir, name)); errors.Is(statErr, os.ErrNotExist) {
+			return "", nil // DevPod also accepts external workspaces by name.
+		}
+		return "", fmt.Errorf("workspace %s is missing .devcontainer/devcontainer.json: %w", name, err)
 	}
 	if err != nil {
 		return "", fmt.Errorf("read %s devcontainer: %w", name, err)

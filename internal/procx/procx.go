@@ -15,6 +15,9 @@ import (
 	"time"
 )
 
+// Bound the drain of pipes inherited by grandchildren after the command exits.
+const pipeGrace = 100 * time.Millisecond
+
 // Run executes name+args under a hard deadline and returns stdout only
 // (stdlib Output semantics: on failure, captured stderr arrives in
 // *exec.ExitError.Stderr). The effective deadline is the earlier of the
@@ -25,9 +28,17 @@ import (
 // errors.Is(err, exec.ErrNotFound), errors.As(&exec.ExitError), and the
 // exact error text end users already see.
 func Run(ctx context.Context, timeout time.Duration, name string, args ...string) ([]byte, error) {
+	return RunEnv(ctx, timeout, nil, name, args...)
+}
+
+// RunEnv is Run with an explicit environment. A nil environment is inherited.
+func RunEnv(ctx context.Context, timeout time.Duration, env []string, name string, args ...string) ([]byte, error) {
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	return exec.CommandContext(tctx, name, args...).Output()
+	cmd := exec.CommandContext(tctx, name, args...)
+	cmd.Env = env
+	cmd.WaitDelay = pipeGrace
+	return cmd.Output()
 }
 
 // RunCombined executes name+args under the same deadline discipline as Run
@@ -37,5 +48,7 @@ func Run(ctx context.Context, timeout time.Duration, name string, args ...string
 func RunCombined(ctx context.Context, timeout time.Duration, name string, args ...string) ([]byte, error) {
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	return exec.CommandContext(tctx, name, args...).CombinedOutput()
+	cmd := exec.CommandContext(tctx, name, args...)
+	cmd.WaitDelay = pipeGrace
+	return cmd.CombinedOutput()
 }

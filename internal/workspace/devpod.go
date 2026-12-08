@@ -45,7 +45,14 @@ func DevpodStop(name string, log *output.Log) error {
 }
 
 // DevpodDelete removes a workspace from devpod.
-func DevpodDelete(name string, log *output.Log) error {
+func DevpodDelete(ctx context.Context, name string, log *output.Log) error {
+	ids, err := devpodIDs(ctx)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(ids, name) {
+		return nil
+	}
 	return devpodExec(timeoutLifecycle, log, "delete", name)
 }
 
@@ -53,18 +60,41 @@ func DevpodDelete(name string, log *output.Log) error {
 // It connects stdin/stdout/stderr for interactive use. Interactive session --
 // intentionally unbounded (a deadline would kill a live SSH session).
 func DevpodSSH(name, endpoint string) error {
+	cmd := devpodSSHCommand(context.Background(), name, endpoint)
+	cmd.Stdin = os.Stdin
+	return cmd.Run()
+}
+
+func devpodSSHCommand(ctx context.Context, name, endpoint string, extra ...string) *exec.Cmd {
 	args := []string{"ssh", name}
 	if endpoint != "" {
 		args = append(args, "--provider", "docker")
 	}
-	cmd := exec.Command(devpodBin, args...)
+	cmd := exec.CommandContext(ctx, devpodBin, append(args, extra...)...)
 	if endpoint != "" {
 		cmd.Env = append(dockerProviderEnv(), "DOCKER_HOST="+endpoint)
 	}
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	return cmd
+}
+
+// DevpodJournal reads the running workspace journal over the validated endpoint.
+func DevpodJournal(ctx context.Context, name, endpoint string, follow bool) error {
+	command := "journalctl --user -n 50 --no-pager"
+	if follow {
+		command += " -f"
+	} else {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+	}
+	if err := devpodSSHCommand(ctx, name, endpoint, "--command", command).Run(); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return DevpodLogs(name)
+	}
+	return nil
 }
 
 // DevpodCode opens a workspace in VS Code. Provisions + streams -- run unbounded.

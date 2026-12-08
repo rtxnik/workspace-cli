@@ -11,6 +11,7 @@ import (
 
 var proxyUpgradeConfigCmd = &cobra.Command{
 	Use:   "upgrade-config",
+	Args:  cobra.NoArgs,
 	Short: "Upgrade on-disk xray profiles to the current canonical inbound (adds sockopt.tproxy)",
 	Long: `Rewrites the Inbounds section of every *.json profile in the profiles directory
 to match the canonical inbound produced by the current build (dokodemo-door with

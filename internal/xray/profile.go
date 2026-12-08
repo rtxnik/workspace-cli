@@ -92,24 +92,19 @@ func AddProfile(cfg config.Config, name, uri string, force bool) error {
 		return fmt.Errorf("stat target %s: %w", target, statErr)
 	}
 
-	// D-05: copy routing rules from the currently-active profile so per-host
-	// rules (e.g. port:22 → direct) and balancer wiring persist across `add`.
-	if active, readErr := os.Readlink(cfg.XrayConfig); readErr == nil {
-		activePath := active
-		if !filepath.IsAbs(active) {
-			activePath = filepath.Join(filepath.Dir(cfg.XrayConfig), active)
-		}
-		if data, rerr := os.ReadFile(activePath); rerr == nil {
-			var activeCfg xrayconf.XrayConfig
-			if uerr := json.Unmarshal(data, &activeCfg); uerr == nil {
-				targetCfg.Routing = activeCfg.Routing
-			}
-		}
-	}
-
 	data, err := json.MarshalIndent(targetCfg, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal config: %w", err)
+	}
+	// A fresh install uses generated routing. A broken active symlink must
+	// surface an error before replacing a profile with fallback rules.
+	if _, err := os.Lstat(cfg.XrayConfig); err == nil {
+		data, err = copyProfileRouting(cfg.XrayConfig, data)
+		if err != nil {
+			return err
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("inspect active profile: %w", err)
 	}
 	return writeProfileValidated(cfg, name, target, data)
 }
@@ -254,14 +249,15 @@ func ReadActiveProfileName(cfg config.Config) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("readlink %s: %w", cfg.XrayConfig, err)
 	}
+	if _, err := os.Stat(cfg.XrayConfig); err != nil {
+		return "", fmt.Errorf("resolve active profile: %w", err)
+	}
 	return strings.TrimSuffix(filepath.Base(target), ".json"), nil
 }
 
 // RemoveProfile deletes cfg.XrayProfilesDir/<name>.json after refusing to
 // remove the currently-active profile (D-08 + PROXY-PROFILE-05 + threat
-// T-22-active-delete). The active-profile check uses ReadActiveProfileName,
-// which returns "" with no error when cfg.XrayConfig does not exist — that
-// fresh-install branch lets a removal proceed without refusal. Plan 22-05.
+// T-22-active-delete). A missing active link permits removal.
 //
 // Behaviour:
 //   - ValidateProfileName runs FIRST so reserved / regex-invalid names error
@@ -295,8 +291,9 @@ func CheckRemovable(cfg config.Config, name string) error {
 	if err := ValidateProfileName(name); err != nil {
 		return err
 	}
-	active, _ := ReadActiveProfileName(cfg) // "" on missing/non-symlink — non-fatal here
-	if active == name {
+	// Protect the selected name even when its link is dangling.
+	targetLink, _ := os.Readlink(cfg.XrayConfig)
+	if strings.TrimSuffix(filepath.Base(targetLink), ".json") == name {
 		return fmt.Errorf("cannot remove active profile %q (run `ws proxy profile use <other>` first)", name)
 	}
 	target := filepath.Join(cfg.XrayProfilesDir, name+".json")
@@ -311,8 +308,6 @@ func CheckRemovable(cfg config.Config, name string) error {
 
 // GenerateProfileConfig parses a proxy share URI and builds the full xray
 // config for it, dispatching on URI scheme. New protocols plug in here.
-// This is the single authoritative dispatch point; proxyengine.BuildConfig
-// reuses it via xray.GenerateProfileConfig.
 func GenerateProfileConfig(uri string) (*xrayconf.XrayConfig, error) {
 	scheme, _, ok := strings.Cut(uri, "://")
 	if !ok {

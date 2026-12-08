@@ -14,6 +14,7 @@ var proxyRestartCmdFn = docker.ProxyRestart
 
 var proxyRestartCmd = &cobra.Command{
 	Use:   "restart",
+	Args:  noEgressArgs,
 	Short: "Restart the proxy container (preserves container, re-reads config)",
 	Long: `Stop and start the proxy container. The container itself is preserved
 (same network, same volumes, same image) — only the xray process restarts

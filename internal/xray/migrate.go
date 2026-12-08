@@ -41,6 +41,10 @@ func MigrateLegacy(cfg config.Config) (bool, error) {
 		return false, fmt.Errorf("mkdir %s: %w", cfg.XrayProfilesDir, err)
 	}
 	primaryPath := filepath.Join(cfg.XrayProfilesDir, "primary.json")
+	relativeTarget, err := relativeProfileTarget(cfg.XrayConfig, primaryPath)
+	if err != nil {
+		return false, fmt.Errorf("resolve relative primary profile path: %w", err)
+	}
 
 	// CRITICAL refuse-to-clobber (RESEARCH §7 most-likely-failure-mode): operator's
 	// real Mac state can have BOTH a regular-file config.json AND a populated
@@ -74,7 +78,6 @@ func MigrateLegacy(cfg config.Config) (bool, error) {
 	// concurrent reader between os.Rename and link materialisation (and so a
 	// future failure-mode-improvement of fsutil.AtomicSymlink lands here too
 	// without touching migrate.go).
-	relativeTarget := filepath.Join("profiles", "primary.json")
 	if err := fsutil.AtomicSymlink(relativeTarget, cfg.XrayConfig); err != nil {
 		return false, fmt.Errorf(
 			"create symlink (note: %s already moved to %s; restore manually if needed): %w",

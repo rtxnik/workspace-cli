@@ -97,6 +97,7 @@ func doctorExitCode(res Result) int {
 
 var proxyDoctorCmd = &cobra.Command{
 	Use:         "doctor",
+	Args:        noEgressArgs,
 	Annotations: proxyAnnotation,
 	Short:       "Check the proxy network contract and service health",
 	Long:        "Checks the pinned assets, selected Docker daemon, compatible isolated networks, proxy and required guards. Use 'ws proxy test' for a live check from a running workspace and --json for machine-readable status.",
