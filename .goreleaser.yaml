@@ -44,7 +44,8 @@ sboms:
   - id: archive
     artifacts: archive
 
-# Titled with the tag, and no header or footer: the text is the tag's CHANGELOG section alone
-# (--release-notes in .github/workflows/goreleaser.yml), which the release train's job compares.
+# Titled with the tag (goreleaser's default, kept explicit), and no header or footer: the text is
+# the tag's CHANGELOG section alone (--release-notes in .github/workflows/goreleaser.yml).
+# scripts/release.sh checks both against the tag.
 release:
   name_template: "{{ .Tag }}"

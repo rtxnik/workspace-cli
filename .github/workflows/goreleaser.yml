@@ -36,9 +36,9 @@ jobs:
           printf '%s' "$MINISIGN_SECRET_KEY" > "$key_file"
           chmod 600 "$key_file"
           echo "MINISIGN_SECRET_KEY_FILE=$key_file" >> "$GITHUB_ENV"
-      # The release's whole text is the tag's CHANGELOG section, which the release train's job
-      # compares (.github/release.conf: publisher=workflow). Outside the checkout: goreleaser
-      # refuses a dirty tree.
+      # The release's whole text is the tag's CHANGELOG section: the release train's job
+      # (scripts/release.sh) checks that the release is titled with its tag and holds that section.
+      # Outside the checkout: goreleaser refuses a dirty tree.
       - name: Release notes from CHANGELOG.md
         env:
           TAG: ${{ github.ref_name }}

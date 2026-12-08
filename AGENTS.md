@@ -4,11 +4,13 @@ ws, a Go CLI that manages DevPod workspaces, with transparent proxy support.
 
 ## Commands
 
-- Checks: `scripts/check.sh` — `go vet`, the `scripts/ci/*_test.sh` self-tests, `go test -race` and
-  `gofmt`, with the Go toolchain that `go.mod` names. The `gates` CI workflow runs the same script.
+- Checks: `scripts/check.sh` — `go vet`, the `scripts/ci/*_test.sh` self-tests, `go test -race`,
+  `gofmt` and the change notes (`scripts/notes.sh lint`), with the Go toolchain that `go.mod`
+  names. The `gates` CI workflow runs the same script.
 - CI only (`.github/workflows/ci.yml`): golangci-lint (`make lint`), the 30% coverage threshold,
   the output mutation harness (`make test-mutation`, `make lint-mutation`) and the proxy datapath
-  jobs, which need Docker, root and kernel modules. `goreleaser.yml` and `security.yml` run apart.
+  jobs, which need Docker, root and kernel modules. `security.yml`, `goreleaser.yml` (on a release
+  tag) and the release train's workflows run apart.
 - Build: `make build` makes the `ws` binary.
 - Gates: `prek run --all-files` — file checks and secrets in staged changes; the commit-msg hook
   rejects AI attribution. CI runs both again and scans the pushed commits for secrets.
@@ -39,5 +41,3 @@ ws, a Go CLI that manages DevPod workspaces, with transparent proxy support.
 - Add one line per surprise that the code does not show. Delete lines that stop being true.
 - `gofmt` output differs between Go releases: a newer local Go flags files that CI's Go accepts.
   `scripts/check.sh` pins the toolchain of `go.mod`; do not reformat with a newer `gofmt`.
-- The `_tooling/mcp` and `_tooling/state` paths in `internal/mcp` and `cmd/vault_*` are inside the
-  sibling repository vault-ai, not this one.
