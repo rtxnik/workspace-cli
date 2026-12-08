@@ -47,5 +47,8 @@ sboms:
 # Titled with the tag (goreleaser's default, kept explicit), and no header or footer: the text is
 # the tag's CHANGELOG section alone (--release-notes in .github/workflows/goreleaser.yml).
 # scripts/release.sh checks both against the tag.
+# Release immutability is on: GitHub refuses an asset added to a published release. goreleaser
+# creates the release as a draft, uploads every file, then publishes it last (doPublish in the
+# version both workflows pin). Leave `draft` unset: with `draft: true` it never publishes.
 release:
   name_template: "{{ .Tag }}"
