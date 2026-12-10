@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.12.1 — 2026-12-10
+
+- **CI uses the latest pinned actions, and Dependabot leaves `gates.yml` alone.** setup-go 7.1.0,
+  upload-artifact 7.0.2, goreleaser-action 7.3.0 and sbom-action 0.24.4. `gates.yml` belongs to
+  the ai-agents-infra template, so its pins change only through `copier update`.
+
+- **Help shows bool flags as `--flag[=true|false]`, the way pflag 1.1.0 does.** The update to
+  pflag 1.1.0 (with huh 1.0.1, lipgloss 1.1.1 and golang.org/x/sys) changed how pflag writes bool
+  flags, and `ws` help follows pflag row for row. Nothing to do: flags work as before, and
+  `--flag=false` is the explicit form the help now points to.
+
+- **The release config uses `archives.formats` instead of the deprecated `archives.format`.**
+  `goreleaser check` no longer warns; the release archives stay the same.
+
+- **A change to `scripts/ci/` waits for the owner's review.** The CI scripts there, the shell
+  suites `scripts/check.sh` runs from it and the govulncheck allowlist are code-owned now, so an
+  agent's pull request cannot weaken them and merge by itself. The Go tests stay as they were: the
+  gates already stop a pull request that deletes, skips or strips one.
+
+- **Dependabot's pull requests pass `gates` without a change note.** The repository follows the
+  ai-agents-infra template v0.80.1: `gates` asks Dependabot for no note, and the next release with
+  a note takes its updates. Dependabot also leaves `release.yml`, `release-pr.yml` and
+  `owner-approval.yml` alone, like `gates.yml`: the template updates their pins.
+
 ## 0.12.0 — 2026-12-08
 
 - **The isolated proxy requires the updated DevPod guards of dotfiles.** `ws` checks the guards
