@@ -31,4 +31,8 @@ change, adds a note of its own. A release raises the version by the largest bump
 on `stable`, writes their entries into CHANGELOG.md under the new version and deletes them.
 `scripts/notes.sh lint` checks the notes; `scripts/release.sh preview` shows the next release.
 
+Dependabot's pull requests carry no note, and `gates` asks them for none: the next release with a
+note takes them. A dependency update that users need now gets its release through a pull request
+with a note of its own (`bump: patch`).
+
 Managed by the ai-agents-infra template: change it there and run `copier update`.

@@ -37,10 +37,14 @@ updates:
   # it does not un-pin.
   - package-ecosystem: "github-actions"
     directory: "/"
-    # gates.yml is managed by the ai-agents-infra template: its pins change
-    # only through `copier update`, and the gates fail any other change to it.
+    # These workflows are managed by the ai-agents-infra template: their pins
+    # change only through `copier update`. The gates fail any other change to
+    # gates.yml, and a bump of the others would conflict with the next update.
     exclude-paths:
       - ".github/workflows/gates.yml"
+      - ".github/workflows/release.yml"
+      - ".github/workflows/release-pr.yml"
+      - ".github/workflows/owner-approval.yml"
     schedule:
       interval: "weekly"
       day: "monday"

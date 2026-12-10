@@ -8,7 +8,8 @@
 #   scripts/notes.sh lint [<tree>]            each note is well formed (scripts/check.sh)
 #   scripts/notes.sh check <base> <head>      a PR from <base> to <head> adds a note and leaves
 #                                             VERSION, CHANGELOG.md and the notes on <base> alone
-#                                             (gates, on each PR)
+#                                             (gates, on each PR); NOTE_OPTIONAL=true: no note
+#                                             needed (gates: Dependabot's PRs)
 #   scripts/notes.sh next [<tree>]            the version the notes make; nothing without notes
 #   scripts/notes.sh entries [<tree>]         the notes' entries: major bumps first, then by name
 #   scripts/notes.sh apply <version> <date>   in the working tree: the section into CHANGELOG.md,
@@ -49,6 +50,11 @@ parse() {   # tree path
   n_bump="${BASH_REMATCH[1]}"
   n_entry="$(sed '1,3d' <<<"$text" | sed '/[^[:space:]]/,$!d')"   # the front matter and blank lines after it go
   if [[ "$n_entry" != "- "* ]]; then why="$2: its entry is not one list item (- **What changed.** ...)"; return 1; fi
+  # Each line after the first starts with two spaces, or is blank: a second item, or a line that
+  # leaves the item, would reach CHANGELOG.md as it is (#226).
+  if awk 'NR > 1 && /[^[:space:]]/ && !/^  / { bad = 1 } END { exit !bad }' <<<"$n_entry"; then
+    why="$2: its entry is not one list item: each line after the first starts with two spaces (changes/README.md)"; return 1
+  fi
   if grep -q '^#' <<<"$n_entry"; then why="$2: its entry has a heading; the release writes the version's heading"; return 1; fi
 }
 
@@ -118,7 +124,7 @@ cmd_check() {   # base head
   [[ -z "$old" ]] ||
     fail "this PR edits or deletes $old, already on main: a release may take a note on main at any moment and delete it on stable, and an edit after that conflicts with the merge of stable back into main. Leave it as it is and describe this change in a note of its own (changes/README.md); a revert adds one too"
   notes="$(grep -E '^changes/[^/]+\.md$' <<<"$changed" | grep -vx changes/README.md || true)"
-  [[ -n "$notes" ]] ||
+  [[ -n "$notes" || "${NOTE_OPTIONAL:-}" == true ]] ||
     fail "this PR has no change note: add changes/<slug>.md with its CHANGELOG entry and its bump (changes/README.md)"
   cmd_lint "$2"
 }

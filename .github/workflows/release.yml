@@ -77,6 +77,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: release
+    # The job's own token only lists the runs of a release tag's push (publisher=workflow), which the
+    # release app may not; everything else goes with the app's token.
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -132,6 +137,7 @@ jobs:
           RELEASE_APP_ID: ${{ vars.RELEASE_APP_ID }}
           RELEASE_APP_KEY: ${{ secrets.RELEASE_APP_KEY }}
           RELEASE_TOKEN_PERMISSIONS: '{"contents": "write", "workflows": "write", "pull_requests": "write", "checks": "write"}'
+          RUNS_TOKEN: ${{ github.token }}
           RELEASE_TREE: ${{ github.workspace }}
           SCRIPTS: ${{ steps.scripts.outputs.dir }}
         run: '"$SCRIPTS/scripts/release.sh" ci finalize'
