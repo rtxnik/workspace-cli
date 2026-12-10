@@ -26,6 +26,6 @@ jobs:
         uses: ./.github/actions/setup-yq
       - name: Validate workflow security (A5)
         run: bash scripts/ci/validate-workflow-security.sh
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
       - name: zizmor (workflow-security depth — second hard gate)
         run: uvx zizmor@1.25.2 --offline --persona regular .github/workflows/ .github/actions/
