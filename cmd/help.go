@@ -287,13 +287,16 @@ func flagPairs(fs *pflag.FlagSet) []output.Fact {
 
 // flagKey is pflag's left column for f without its two-space indent:
 // "-s, --name type", or "    --name type" without a usable shorthand, with
-// "[=value]" when the flag has a NoOptDefVal.
+// "[=true|false]" in place of the type for a bool flag and "[=value]" when
+// the flag has a NoOptDefVal.
 func flagKey(f *pflag.Flag) string {
 	key := "    --" + f.Name
 	if f.Shorthand != "" && f.ShorthandDeprecated == "" {
 		key = "-" + f.Shorthand + ", --" + f.Name
 	}
-	if varname, _ := pflag.UnquoteUsage(f); varname != "" {
+	if bf, ok := f.Value.(interface{ IsBoolFlag() bool }); ok && bf.IsBoolFlag() && f.Value.Type() == "bool" {
+		key += "[=true|false]"
+	} else if varname, _ := pflag.UnquoteUsage(f); varname != "" {
 		key += " " + varname
 	}
 	if f.NoOptDefVal != "" {

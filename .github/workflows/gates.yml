@@ -1,5 +1,6 @@
 # Gates for every change, whoever wrote it. Make this check required on `main` (ruleset).
 # Managed by the ai-agents-infra template (base preset): change it there and run `copier update`.
+# Dependabot stays out of it (`exclude-paths` in .github/dependabot.yml): gates fails its edit here.
 name: gates
 
 on:
@@ -36,7 +37,7 @@ jobs:
 
       # mise at a fixed version, the one the agent containers run; the action checks the download against
       # mise's signed release (packslip). Its `sha256` input would replace that check with a bare hash.
-      - uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5.2.10
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
         with:
           version: 2026.11.11
 
@@ -91,12 +92,14 @@ jobs:
         run: perl .github/no-weakened-checks.pl "$PR_BASE" "$PR_HEAD"
 
       # Each PR describes its change in a note, and only the release writes VERSION and CHANGELOG.md
-      # (changes/README.md).
+      # (changes/README.md). Dependabot's PRs carry none, and the next note's release takes them; the
+      # rest of the check holds for them too.
       - name: Change note
         if: github.event_name == 'pull_request'
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          NOTE_OPTIONAL: ${{ github.event.pull_request.user.login == 'dependabot[bot]' }}
         run: scripts/notes.sh check "$PR_BASE" "$PR_HEAD"
 
       # The same script agents run before each commit: tests, linters, build.

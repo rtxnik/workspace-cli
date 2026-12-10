@@ -14,7 +14,7 @@ builds:
       - -s -w -X github.com/rtxnik/workspace-cli/cmd.version={{.Version}}
 
 archives:
-  - format: tar.gz
+  - formats: [tar.gz]
     name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
 
 checksum:
