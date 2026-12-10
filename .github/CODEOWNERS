@@ -8,3 +8,7 @@
 /scripts/check.sh @rtxnik
 /scripts/notes.sh @rtxnik
 /.pre-commit-config.yaml @rtxnik
+# This repository's own: the CI scripts, the suites scripts/check.sh runs and the govulncheck
+# allowlist (class Checks of this repository in .github/release.conf). An agent's PR cannot make
+# them pass by weakening them.
+/scripts/ci/ @rtxnik
