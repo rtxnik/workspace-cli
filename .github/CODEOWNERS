@@ -8,7 +8,7 @@
 /scripts/check.sh @rtxnik
 /scripts/notes.sh @rtxnik
 /.pre-commit-config.yaml @rtxnik
-# This repository's own: the CI scripts, the suites scripts/check.sh runs and the govulncheck
-# allowlist (class Checks of this repository in .github/release.conf). An agent's PR cannot make
-# them pass by weakening them.
+# This repository's own: scripts/ci/, the CI scripts, the shell suites scripts/check.sh runs from it
+# and the govulncheck allowlist (class Checks of this repository in .github/release.conf). The gates
+# do not count those suites as tests; a PR that deletes, skips or strips a Go test they catch.
 /scripts/ci/ @rtxnik
