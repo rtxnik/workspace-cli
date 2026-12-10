@@ -30,9 +30,9 @@
 |  help        Help about any command
 |
 |Flags:
-|  -h, --help     help for ws
-|      --json     Output in JSON format, where the command supports it
-|  -v, --version  version for ws
+|  -h, --help[=true|false]     help for ws
+|      --json[=true|false]     Output in JSON format, where the command supports it
+|  -v, --version[=true|false]  version for ws
 |
 |Use "ws [command] --help" for more information about a command.
 === ws proxy --help, piped
@@ -61,11 +61,11 @@
 |  upgrade-config  Upgrade on-disk xray profiles to the current canonical inbound (adds sockopt.tproxy)
 |
 |Flags:
-|  -h, --help         help for proxy
-|      --mode string  Isolated proxy stack (primary or residential) (default "primary")
+|  -h, --help[=true|false]  help for proxy
+|      --mode string        Isolated proxy stack (primary or residential) (default "primary")
 |
 |Global Flags:
-|      --json  Output in JSON format, where the command supports it
+|      --json[=true|false]  Output in JSON format, where the command supports it
 |
 |Use "ws proxy [command] --help" for more information about a command.
 === ws proxy profile use --help, piped
@@ -77,13 +77,13 @@
 |  ws proxy profile use <name> [flags]
 |
 |Flags:
-|  -h, --help       help for use
-|      --no-reload  Skip proxy restart after switching profile (advanced — operator must run 'ws proxy restart' manually to apply)
+|  -h, --help[=true|false]       help for use
+|      --no-reload[=true|false]  Skip proxy restart after switching profile (advanced — operator must run 'ws proxy restart' manually to apply)
 |
 |Global Flags:
-|      --json         Output in JSON format, where the command supports it
-|      --mode string  Isolated proxy stack (primary or residential) (default "primary")
-|      --no-migrate   Refuse auto-migration of legacy regular-file config.json; error out instead
+|      --json[=true|false]        Output in JSON format, where the command supports it
+|      --mode string              Isolated proxy stack (primary or residential) (default "primary")
+|      --no-migrate[=true|false]  Refuse auto-migration of legacy regular-file config.json; error out instead
 === ws list --help, piped
 |List workspaces
 |
@@ -94,10 +94,10 @@
 |  list, ls
 |
 |Flags:
-|  -h, --help  help for list
+|  -h, --help[=true|false]  help for list
 |
 |Global Flags:
-|      --json  Output in JSON format, where the command supports it
+|      --json[=true|false]  Output in JSON format, where the command supports it
 === ws completion --help, piped
 |Generate shell completion script for ws.
 |
@@ -114,10 +114,10 @@
 |  ws completion [bash|zsh|fish] [flags]
 |
 |Flags:
-|  -h, --help  help for completion
+|  -h, --help[=true|false]  help for completion
 |
 |Global Flags:
-|      --json  Output in JSON format, where the command supports it
+|      --json[=true|false]  Output in JSON format, where the command supports it
 === ws proxy --help, 40-column terminal, no colour
 |Proxy management commands
 |
@@ -170,16 +170,21 @@
 |                  sockopt.tproxy)
 |
 |Flags:
-|  -h, --help         help for proxy
-|      --mode string  Isolated proxy
-|                     stack (primary or
-|                     residential)
-|                     (default "primary")
+|  -h, --help[=true|false]  help for
+|                           proxy
+|      --mode string        Isolated
+|                           proxy stack
+|                           (primary or
+|                           residential)
+|                           (default
+|                           "primary")
 |
 |Global Flags:
-|      --json  Output in JSON format,
-|              where the command supports
-|              it
+|      --json[=true|false]  Output in
+|                           JSON format,
+|                           where the
+|                           command
+|                           supports it
 |
 |Use "ws proxy [command] --help" for more
 |information about a command.
