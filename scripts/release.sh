@@ -76,12 +76,27 @@ manifest() {   # base head
     "$(printf '%s\n%s\n' "$entries" "$changed" | sha256sum | cut -d' ' -f1)"
 }
 
+# GitHub takes at most 65,536 characters for a pull request's description and 65,535 for a check's
+# summary, and one release can change thousands of files (#219). So each list names its first $cap
+# items and counts the rest, which the link to the diff shows; names so long that the lists would
+# pass $lists bytes leave the counts alone. The changes come whole, as many as fit in $room bytes
+# with the rest of the text; the others stay in changes/ until the release.
+cap=50 lists=40000 room=60000
+add() { local s; printf -v s "$@"; text+="$s"; }   # printf onto the text that render writes
+fit() {   # room: the change notes' entries on stdin, whole and in order while they fit, then how many more
+  awk -v room="$1" '
+    function put() { if (!more && used + length(e) <= room) { printf "%s", e; used += length(e) } else if (e != "") more++; e = "" }
+    /^- / { put() }
+    { e = e $0 "\n" }
+    END { put(); if (more) printf "- and %d more, in `changes/` on `main`\n", more }'
+}
+
 # Every word comes from git: the merge of <head> into <base>, its change notes, the pull requests
 # it brings and the files it changes since the release <base> is on. What git says comes first;
 # the change notes, which agents write, come last.
 render() {   # base head
-  local base head tree last version entries changed i j f p list="" names="" others="" n=0 merged count
-  local -a ps=() pat=() class=() hits=()
+  local base head tree last version entries changed i j f p list="" names="" others="" n=0 merged m count text="" tail
+  local -a ps=() pat=() class=() hits=() k=()
   facts "$1" "$2" || return
   for i in "${!brakes[@]}"; do
     read -ra ps <<<"${brakes[i]#*|}"
@@ -91,39 +106,53 @@ render() {   # base head
     [[ -n "$f" ]] || continue
     for j in "${!pat[@]}"; do
       p="${pat[j]}"
-      if [[ "$f" == "$p" || ( "$p" == */ && "$f" == "$p"* ) ]]; then i="${class[j]}"; hits[i]+="${hits[i]:+, }\`$f\`"; continue 2; fi
+      if [[ "$f" == "$p" || ( "$p" == */ && "$f" == "$p"* ) ]]; then
+        i="${class[j]}"; k[i]=$(( ${k[i]:-0} + 1 ))
+        (( k[i] > cap )) || hits[i]+="${hits[i]:+, }\`$f\`"
+        continue 2
+      fi
     done
-    [[ "$f" =~ ^changes/[^/]+\.md$ ]] || { others+="- \`$f\`"$'\n'; n=$((n + 1)); }   # a note is in Changes
+    [[ "$f" =~ ^changes/[^/]+\.md$ ]] || { n=$((n + 1)); (( n > cap )) || others+="- \`$f\`"$'\n'; }   # a note is in Changes
   done <<<"$changed"
+  (( n <= cap )) || others+="- and $((n - cap)) more"$'\n'
   for i in "${!brakes[@]}"; do
     [[ -n "${hits[i]:-}" ]] || continue
+    (( k[i] <= cap )) || hits[i]+=", and $((k[i] - cap)) more"
     list+="- **${brakes[i]%%|*}:** ${hits[i]}"$'\n'; names+="${names:+, }${brakes[i]%%|*}"
   done
   # Their subjects, which agents write: a < goes as &lt;, so none opens HTML that hides the rest.
   merged="$(git log --first-parent --format=%s "v$last..$head" | grep -vxE 'chore\(release\): merge v[0-9.]+ into main' |
     sed -e 's/</\&lt;/g' -e 's/^/- /' || true)"
-  printf 'Release v%s\n' "$version"
-  if [[ -n "$names" ]]; then printf 'v%s; brakes change: %s\n\n' "$version" "$names"; else printf 'v%s; no brakes change\n\n' "$version"; fi
-  printf 'Merge this pull request to release **v%s**. The release job then writes its CHANGELOG section and tags it.\n\n' "$version"
+  m="$(grep -c . <<<"$merged" || true)"
+  (( m <= cap )) || merged="$(head -n "$cap" <<<"$merged")"$'\n'"- and $((m - cap)) more"
+  if (( ${#list} + ${#merged} + ${#others} > lists )); then   # names too long to list: the counts alone
+    list=""
+    for i in "${!brakes[@]}"; do (( ! ${k[i]:-0} )) || list+="- **${brakes[i]%%|*}:** ${k[i]} file(s)"$'\n'; done
+    merged="${merged:+- $m pull request(s)}" others="- $n file(s)"$'\n'
+  fi
+  add 'Release v%s\n' "$version"
+  if [[ -n "$names" ]]; then add 'v%s; brakes change: %s\n\n' "$version" "$names"; else add 'v%s; no brakes change\n\n' "$version"; fi
+  add 'Merge this pull request to release **v%s**. The release job then writes its CHANGELOG section and tags it.\n\n' "$version"
   if [[ -n "$list" ]]; then
-    printf '### Brakes\n\nThese files of the brakes change since v%s; read their diffs first:\n\n%s\n' "$last" "$list"
+    add '### Brakes\n\nThese files of the brakes change since v%s; read their diffs first:\n\n%s\n' "$last" "$list"
   else
-    printf '### Brakes\n\nNo file of the brakes changes since v%s.\n\n' "$last"
+    add '### Brakes\n\nNo file of the brakes changes since v%s.\n\n' "$last"
   fi
   if [[ -n "$merged" ]]; then
-    printf '### Merged pull requests\n\nOn `main` since v%s:\n\n%s\n\n' "$last" "$merged"
+    add '### Merged pull requests\n\nOn `main` since v%s:\n\n%s\n\n' "$last" "$merged"
   else
-    printf '### Merged pull requests\n\nNone on `main` since v%s.\n\n' "$last"
+    add '### Merged pull requests\n\nNone on `main` since v%s.\n\n' "$last"
   fi
   if (( n )); then
     count="$n files"; (( n > 1 )) || count="1 file"
-    printf '### Other changed files\n\n<details>\n<summary>%s outside the brakes</summary>\n\n%s\n</details>\n\n' "$count" "$others"
+    add '### Other changed files\n\n<details>\n<summary>%s outside the brakes</summary>\n\n%s\n</details>\n\n' "$count" "$others"
   else
-    printf '### Other changed files\n\nNone since v%s.\n\n' "$last"
+    add '### Other changed files\n\nNone since v%s.\n\n' "$last"
   fi
-  printf '### Changes\n\n%s\n\n' "$entries"
-  printf -- '---\n\nWritten by `scripts/release.sh` for `main` at `%s` merged into `stable` at `%s` ([the diff since v%s](https://github.com/%s/compare/v%s...%s)). The check **%s** of this pull request carries the same text, and only the release app can write it: where the two differ, the check is right.\n' \
+  add '### Changes\n\n'
+  printf -v tail -- '\n\n---\n\nWritten by `scripts/release.sh` for `main` at `%s` merged into `stable` at `%s` ([the diff since v%s](https://github.com/%s/compare/v%s...%s)). The check **%s** of this pull request carries the same text, and only the release app can write it: where the two differ, the check is right.\n' \
     "${head:0:12}" "${base:0:12}" "$last" "$(repo_slug)" "$last" "$head" "$check"
+  printf '%s%s%s' "$text" "$(fit $((room - ${#text} - ${#tail})) <<<"$entries")" "$tail"
 }
 
 cmd_preview() {
@@ -347,11 +376,11 @@ train_tags() {
 # tag's push, as github-actions[bot]. Any writer of contents can make or change a GitHub release, so
 # this finds such a release; it cannot prevent one. A missing GitHub release the release app makes,
 # for a tag on stable alone; the workflow's may still be on its way for the newest tag, missing or a
-# draft. Each other difference goes into the job summary, and the run fails at its end until there
-# is none. The release pull request still follows: a step that failed on every run would hold it
-# (v0.55.0).
+# draft, until a run of the tag's push fails. Each other difference goes into the job summary, and
+# the run fails at its end until there is none. The release pull request still follows: a step that
+# failed on every run would hold it (v0.55.0).
 check_releases() {
-  local list tags first newest tag author v rel section off="" n by="$bot" owner="${GITHUB_REPOSITORY%%/*}"
+  local list tags first newest tag author v rel section runs off="" n by="$bot" owner="${GITHUB_REPOSITORY%%/*}"
   [[ "$publisher" == app ]] || by="github-actions[bot]"
   list="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq \
     '.[] | {tag: .tag_name, author: .author.login, name: (.name // ""), body: (.body // ""), draft, prerelease}' | jq -sc .)" ||
@@ -370,6 +399,17 @@ check_releases() {
     fi
     rel="$(jq -c --arg t "$tag" 'first(.[] | select(.tag == $t)) // empty' <<<"$list")"
     if [[ "$publisher" == workflow && "$tag" == "$newest" && ( -z "$rel" || "$(jq -r .draft <<<"$rel")" == true ) ]]; then
+      # On its way, unless a run of the tag's push failed (#223). Only the job's own token, RUNS_TOKEN,
+      # may list the runs: the release app has no actions: read. Unlisted runs leave it unknown, so
+      # the run fails until GitHub lists them.
+      if ! runs="$(GH_TOKEN="${RUNS_TOKEN:-}" gh api "repos/$GITHUB_REPOSITORY/actions/runs?event=push&head_sha=$(git rev-parse "$tag^{commit}")" \
+          --jq "[.workflow_runs[] | select(.head_branch == \"$tag\" and .status == \"completed\" and .conclusion != \"success\"
+            and .conclusion != \"skipped\" and .conclusion != \"neutral\") | .html_url] | join(\" \")")"; then
+        off+="- \`$tag\`: no published GitHub release, and GitHub did not list the runs of its tag (the log)"$'\n'; continue
+      fi
+      if [[ -n "$runs" ]]; then
+        off+="- \`$tag\`: no published GitHub release, and the run of its tag failed: $runs"$'\n'; continue
+      fi
       echo "release: $tag has no published GitHub release yet: the workflow on its tag publishes it"; continue
     fi
     if [[ -z "$rel" && "$publisher" == workflow ]]; then
