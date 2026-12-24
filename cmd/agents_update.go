@@ -36,7 +36,7 @@ It needs devpod, jq, and gh signed in to an account that can read rtxnik/ai-agen
 
 Exit codes:
   0: nothing needs a look
-  1: a workspace needs a look
+  1: a workspace needs a look, or ws was given a flag it does not know
   2: a wrong name, no workspaces, a missing program, or no script to run
   130: stopped by Ctrl-C`,
 	Args:        cobra.ArbitraryArgs,
@@ -51,6 +51,7 @@ Exit codes:
 		if err == nil {
 			// bash takes this process over, so the terminal, Ctrl-C and the
 			// exit code are the script's own. Exec returns only when it fails.
+			// The names go as typed: the script checks them against devpod's.
 			err = syscall.Exec(bash, append([]string{"bash", "-c", script, "agents-update"}, args...), os.Environ())
 		}
 		return agentsUpdateNotStarted(output.Problem{Title: "The update script could not be started", Cause: err.Error()})
@@ -60,6 +61,8 @@ Exit codes:
 // downloadAgentsUpdate returns the whole update script, or the error that
 // stops the command before anything has run.
 func downloadAgentsUpdate(ctx context.Context) (string, error) {
+	// procx.Run has this deadline too; here it tells a timeout, which reads as
+	// "signal: killed", from gh's own failure.
 	ctx, cancel := context.WithTimeout(ctx, timeoutAgentsUpdateDownload)
 	defer cancel()
 	out, err := procx.Run(ctx, timeoutAgentsUpdateDownload, "gh", "api", "-H", "Accept: application/vnd.github.raw", agentsUpdatePath)

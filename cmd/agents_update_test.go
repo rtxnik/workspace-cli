@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rtxnik/workspace-cli/internal/output"
 )
 
 // ws agents-update replaces its process with the script gh returned, so every
@@ -125,8 +127,22 @@ func TestAgentsUpdateDownloadHasADeadline(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
 	script, err := downloadAgentsUpdate(ctx)
-	if _, code := run(err); script != "" || code != 2 {
-		t.Errorf("downloadAgentsUpdate = (%q, %v), exit %d; want no script and exit 2", script, err, code)
+	p, _ := output.ProblemOf(err)
+	if _, code := run(err); script != "" || code != 2 || p.Cause != "gh did not finish in time" {
+		t.Errorf("downloadAgentsUpdate = (%q, %v), exit %d, cause %q; want no script, exit 2 and the timeout as the cause", script, err, code, p.Cause)
+	}
+}
+
+// TestAgentsUpdateWithoutBash: a script that cannot be started is an exit 2,
+// not the 1 that says a workspace needs a look.
+func TestAgentsUpdateWithoutBash(t *testing.T) {
+	fx := agentsUpdateFixture(t, "echo ran", "", 0)
+	if err := os.Remove(filepath.Join(fx.bin, "bash")); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, stderr := runStreamsChild(t, fx, streamsRow{name: "no bash", args: []string{"agents-update"}})
+	if code != 2 || stdout != "" || !strings.Contains(stderr, "could not be started") || !strings.Contains(stderr, "bash") {
+		t.Errorf("exit %d, stdout %q, stderr\n%s\nwant exit 2, no stdout, stderr naming bash", code, stdout, stderr)
 	}
 }
 
