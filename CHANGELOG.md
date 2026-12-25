@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.13.0 — 2026-12-25
+
+- **`ws agents-update [name...]` updates the agent layer in the DevPod workspaces.** It replaces
+  the shell function `agents-update` of dotfiles: `ws` downloads the released `update-all.sh` from
+  the `stable` branch of ai-agents-infra through `gh` on every run and hands the terminal over to
+  it. Without names it takes every workspace. It needs `gh` signed in, `devpod` and `jq`.
+
+- **`ws` is built with Go 1.26.12, which fixes three vulnerabilities in the standard library.**
+  GO-2026-7049 (HTTP/2 connections through an HTTPS proxy), GO-2026-7051 and GO-2026-7052
+  (excessive CPU use) are in the `net/http` code that `ws` calls, and the `govulncheck` CI job
+  failed on them. Nothing to do. To build `ws` from source, use Go 1.26.12 or newer.
+
 ## 0.12.1 — 2026-12-10
 
 - **CI uses the latest pinned actions, and Dependabot leaves `gates.yml` alone.** setup-go 7.1.0,
