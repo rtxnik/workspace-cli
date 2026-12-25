@@ -52,7 +52,15 @@ ws stop myproject            # Stop workspace
 ws delete myproject          # Delete workspace
 ws detect .                  # Detect profile for current directory
 ws status                    # Show workspace health across all repositories
+ws agents-update             # Update the agent layer in every workspace
+ws agents-update api web     # Update it in the named workspaces only
 ```
+
+`ws agents-update` downloads the released update script from the `stable` branch of
+[ai-agents-infra](https://github.com/rtxnik/ai-agents-infra) on every run and runs it. It needs
+`devpod`, `jq` and a signed-in [`gh`](https://cli.github.com/) that can read that repository.
+After a workspace's name the script can stay silent for up to three minutes while it updates that
+workspace. `ws agents-update --help` lists the exit codes.
 
 ### Profiles
 

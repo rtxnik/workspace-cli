@@ -5,17 +5,18 @@
 |  ws [command]
 |
 |Workspace Commands:
-|  code     Open workspace in VS Code
-|  delete   Delete a workspace
-|  detect   Detect project profile
-|  list     List workspaces
-|  logs     Show workspace logs
-|  new      Create a new workspace
-|  restart  Restart a workspace
-|  ssh      SSH into a workspace
-|  start    Start a workspace
-|  status   Show workspace health across all repositories
-|  stop     Stop a workspace
+|  agents-update  Update the agent layer in workspaces
+|  code           Open workspace in VS Code
+|  delete         Delete a workspace
+|  detect         Detect project profile
+|  list           List workspaces
+|  logs           Show workspace logs
+|  new            Create a new workspace
+|  restart        Restart a workspace
+|  ssh            SSH into a workspace
+|  start          Start a workspace
+|  status         Show workspace health across all repositories
+|  stop           Stop a workspace
 |
 |Profile Commands:
 |  profile-create  Create a custom profile

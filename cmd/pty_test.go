@@ -367,3 +367,22 @@ func TestScreenReaderOnAPty(t *testing.T) {
 		}
 	})
 }
+
+// TestAgentsUpdateCtrlCOnAPty: a Ctrl-C at the terminal reaches the script
+// ws agents-update runs, and ws ends only when the script does, with its exit
+// code: the script's trap finishes its own work first.
+func TestAgentsUpdateCtrlCOnAPty(t *testing.T) {
+	fx := agentsUpdateFixture(t, `trap '/bin/sleep 0.3; echo "summary" >&2; exit 130' INT
+printf 'ai-agents-infra ' >&2
+while :; do /bin/sleep 0.1; done
+`, "", 0)
+	r := startPtyChild(t, fx, "xterm-256color", "agents-update")
+	r.waitFor("ai-agents-infra ", 1)
+	r.send("\x03")
+	if ws := r.wait(); ws.Signaled() || ws.ExitStatus() != 130 {
+		t.Errorf("the child ended with %s; want exit 130", endedBy(ws))
+	}
+	if !strings.Contains(r.drawn(), "summary") {
+		t.Errorf("the script did not finish its trap; the pty shows:\n%q", r.drawn())
+	}
+}

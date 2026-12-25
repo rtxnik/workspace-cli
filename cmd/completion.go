@@ -81,6 +81,7 @@ func init() {
 	sshCmd.ValidArgsFunction = workspaceNames
 	codeCmd.ValidArgsFunction = workspaceNames
 	logsCmd.ValidArgsFunction = workspaceNames
+	agentsUpdateCmd.ValidArgsFunction = workspaceNames
 
 	// ws new <name> <profile> — second arg is profile name.
 	newCmd.ValidArgsFunction = func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
